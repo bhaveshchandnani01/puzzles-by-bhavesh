@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
@@ -269,7 +268,6 @@ export function WaitingRoom() {
     ? Number(round[`${difficulty}_max_bet` as keyof GameRound] ?? 0)
     : currentBalance
 
-
   const multiplier = round
     ? round[`${difficulty}_multiplier` as keyof GameRound] as number
     : selectedDifficulty.multiplier
@@ -483,12 +481,12 @@ export function WaitingRoom() {
                     {bet.difficulty.toUpperCase()} · {bet.amount} coins
                   </h3>
                   <p>
-  {bet.is_settled
-    ? bet.result === 'won'
-      ? 'OKAY, EINSTEIN. WE SEE YOU.'
-      : 'The bet is lost. Your financial advisor has left the chat.'
-    : 'The jury is out. Your fate is now someone else’s problem.'}
-</p>
+                    {bet.is_settled
+                      ? bet.result === 'won'
+                        ? 'OKAY, EINSTEIN. WE SEE YOU.'
+                        : 'The bet is lost. Your financial advisor has left the chat.'
+                      : 'The jury is out. Your fate is now someone else’s problem.'}
+                  </p>
                   {bet.is_settled && (
                     <p>Result: {bet.result?.toUpperCase()}</p>
                   )}
@@ -536,7 +534,9 @@ export function WaitingRoom() {
                 </>
               ) : (
                 <p className="waiting-message">
-                  The betting window is shut. Take it up with management.
+                  {round.status === 'completed'
+                    ? 'Round 1 has concluded. Your coins are ready for upcoming rounds.'
+                    : 'The betting window is shut. Take it up with management.'}
                 </p>
               )}
 
@@ -618,15 +618,16 @@ export function WaitingRoom() {
           )}
           {predictionMessage && <p className="waiting-bet-message" role="status">{predictionMessage}</p>}
         </section>
+
         <Round3TeamPanel
-  eventId={team.event_id}
-  balance={currentBalance}
-  eliminated={Boolean(
-    team.is_eliminated ||
-    team.status === 'eliminated'
-  )}
-  onRefresh={loadData}
-/>
+          eventId={team.event_id}
+          balance={currentBalance}
+          eliminated={Boolean(
+            team.is_eliminated ||
+            team.status === 'eliminated'
+          )}
+          onRefresh={loadData}
+        />
 
         <section className="waiting-teams">
           <div className="waiting-section-heading">
@@ -696,7 +697,6 @@ export function WaitingRoom() {
               )}
             </div>
           )}
-
         </section>
 
         <footer className="waiting-footer">

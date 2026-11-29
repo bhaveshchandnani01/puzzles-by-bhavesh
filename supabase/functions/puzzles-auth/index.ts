@@ -1,4 +1,3 @@
-
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -111,7 +110,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: event, error: eventError } = await admin
         .from("events")
-        .select("id")
+        .select("id, starting_coins")
         .eq("registration_open", true)
         .order("created_at", { ascending: false })
         .limit(1)
@@ -172,12 +171,16 @@ Deno.serve(async (req: Request) => {
         return respond({ error: createError?.message ?? "Could not create account." }, 400);
       }
 
+      const startingCoins = Number.isFinite(Number(event?.starting_coins))
+        ? Number(event.starting_coins)
+        : 20;
+
       const { error: insertError } = await admin.from("teams").insert({
         event_id: event.id,
         user_id: created.user.id,
         team_name: teamName,
         phone_number: phoneNumber,
-        coin_balance: 0,
+        coin_balance: startingCoins,
       });
 
       if (insertError) {
@@ -239,7 +242,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: event, error: eventError } = await admin
         .from("events")
-        .select("id, host_user_id")
+        .select("id, host_user_id, starting_coins")
         .eq("id", eventId)
         .maybeSingle();
 
@@ -297,12 +300,16 @@ Deno.serve(async (req: Request) => {
         return respond({ error: createError?.message ?? "Could not create login." }, 400);
       }
 
+      const startingCoins = Number.isFinite(Number(event?.starting_coins))
+        ? Number(event.starting_coins)
+        : 20;
+
       const { error: insertError } = await admin.from("teams").insert({
         event_id: eventId,
         user_id: created.user.id,
         team_name: teamName,
         phone_number: phoneNumber,
-        coin_balance: 0,
+        coin_balance: startingCoins,
       });
 
       if (insertError) {

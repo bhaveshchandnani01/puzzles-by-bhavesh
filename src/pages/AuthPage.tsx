@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { Button } from '../components/ui/Button'
@@ -13,12 +13,48 @@ export function AuthPage() {
   const [mode, setMode] = useState<Mode>('register')
   const [loginType, setLoginType] = useState<LoginType>('team')
   const [loading, setLoading] = useState(false)
+  const [registrationOpen, setRegistrationOpen] = useState<boolean | null>(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [teamName, setTeamName] = useState('')
   const [hostEmail, setHostEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
+
+  useEffect(() => {
+    supabase
+      .from('events')
+      .select('registration_open')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) {
+          const isOpen = Boolean(data.registration_open)
+          setRegistrationOpen(isOpen)
+          if (!isOpen) {
+            setMode('login')
+          }
+        }
+      })
+
+    const channel = supabase
+      .channel('auth-page-events')
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'events' },
+        (payload) => {
+          if (payload.new && 'registration_open' in payload.new) {
+            setRegistrationOpen(Boolean(payload.new.registration_open))
+          }
+        },
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(channel)
+    }
+  }, [])
 
   function validateTeam() {
     if (!teamName.trim()) return 'Team name is required.'
@@ -45,6 +81,11 @@ export function AuthPage() {
   async function handleRegister() {
     setError('')
     setSuccess('')
+
+    if (registrationOpen === false) {
+      setError('Registration is currently closed by the host. Existing teams can log in.')
+      return
+    }
 
     const validationError = validateTeam()
     if (validationError) {
@@ -202,7 +243,7 @@ export function AuthPage() {
             The competition begins
           </p>
           <h1 className="text-4xl font-black tracking-[0.12em] text-[#f5f0e6] sm:text-5xl">
-          COINSPIRACY
+            COINSPIRACY
           </h1>
           <div className="mx-auto mt-3 flex items-center justify-center gap-3">
             <span className="h-px w-10 bg-yellow-600/60" />
@@ -262,6 +303,15 @@ export function AuthPage() {
               Log in
             </button>
           </div>
+
+          {mode === 'register' && registrationOpen === false && (
+            <div
+              role="alert"
+              className="mb-4 rounded-xl border border-yellow-800/80 bg-yellow-950/40 p-3 text-xs text-yellow-300 leading-relaxed"
+            >
+              <strong>Notice:</strong> Registration is currently closed by the host. If your team was already created, click <strong>Log in</strong> above to enter.
+            </div>
+          )}
 
           {mode === 'login' && (
             <div className="mb-6 grid grid-cols-2 gap-2">
@@ -368,6 +418,7 @@ export function AuthPage() {
             <Button
               fullWidth
               loading={loading}
+              disabled={isTeamRegistration && registrationOpen === false}
               onClick={
                 isTeamRegistration
                   ? handleRegister
@@ -379,7 +430,9 @@ export function AuthPage() {
               {loading
                 ? 'Please wait...'
                 : isTeamRegistration
-                  ? 'Create team account →'
+                  ? registrationOpen === false
+                    ? 'Registration is Closed'
+                    : 'Create team account →'
                   : isHostLogin
                     ? 'Sign in as host →'
                     : 'Log in →'}
@@ -395,7 +448,7 @@ export function AuthPage() {
 
         <footer className="mt-7 text-center">
           <p className="text-xs tracking-wide text-zinc-600">
-            <h1>COINSPIRACY</h1> · THINK BIG. PLAY SMART.
+            COINSPIRACY · THINK BIG. PLAY SMART.
           </p>
         </footer>
       </div>

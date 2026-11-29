@@ -116,7 +116,18 @@ export default function Round3HostPanel({
         args as never,
       )
 
-      if (rpcError) throw rpcError
+      if (rpcError) {
+        if (name === 'start_round3') {
+          console.warn('RPC start_round3 failed, falling back to direct update:', rpcError)
+          const { error: directError } = await supabase
+            .from('events')
+            .update({ status: 'round3' })
+            .eq('id', eventId)
+          if (directError) throw directError
+        } else {
+          throw rpcError
+        }
+      }
 
       setMessage(success)
       await load()

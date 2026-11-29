@@ -223,6 +223,162 @@ export default function HostDashboard() {
     };
   }, [event?.id, loadDashboard]);
 
+  const toggleRegistration = async (open: boolean) => {
+    if (!event || adminBusy) return;
+
+    setAdminBusy(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    try {
+      const { error } = await supabase
+        .from('events')
+        .update({ registration_open: open })
+        .eq('id', event.id);
+
+      if (error) throw error;
+
+      setSuccessMessage(`Registration is now ${open ? 'OPEN' : 'CLOSED'}.`);
+      await loadDashboard();
+    } catch (error) {
+      console.error('Could not toggle registration:', error);
+      setErrorMessage(error instanceof Error ? error.message : 'Could not update registration.');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const distributeStartingCoinsAll = async () => {
+    if (!event || adminBusy) return;
+
+    const startingCoins = event.starting_coins ?? 20;
+
+    if (!window.confirm(
+      `Distribute starting coins (${startingCoins} coins) to all teams?\n\nThis will update all teams that have 0 coins.`,
+    )) return;
+
+    setAdminBusy(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    try {
+      // 1. Update teams with 0 balance
+      const { error: updateError } = await supabase
+        .from('teams')
+        .update({ coin_balance: startingCoins })
+        .eq('event_id', event.id)
+        .eq('coin_balance', 0);
+
+      if (updateError) throw updateError;
+
+      // Check if host wants to ensure all teams (even if non-zero) are credited
+      const zeroCount = teams.filter((t) => (t.coin_balance ?? 0) === 0).length;
+      if (zeroCount === 0 && teams.length > 0) {
+        const resetAll = window.confirm(
+          `All teams already have non-zero coin balances. Would you like to reset ALL teams to ${startingCoins} coins?`,
+        );
+        if (resetAll) {
+          const { error: resetError } = await supabase
+            .from('teams')
+            .update({ coin_balance: startingCoins })
+            .eq('event_id', event.id);
+          if (resetError) throw resetError;
+        }
+      }
+
+      setSuccessMessage(`Starting coins (${startingCoins} coins) distributed to teams!`);
+      await loadDashboard();
+    } catch (error) {
+      console.error('Could not distribute starting coins:', error);
+      setErrorMessage(error instanceof Error ? error.message : 'Could not distribute coins.');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const startRound1 = async () => {
+    if (!event || adminBusy) return;
+
+    if (!window.confirm(
+      'Start Round 1 (Trust Your Gut)?\n\nThis will:\n- Open Round 1 betting for all teams\n- Distribute 20 starting coins to any teams with 0 coins\n- Set the event status to Round 1\n\nRegistration will remain open unless you choose to close it.',
+    )) return;
+
+    setAdminBusy(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    try {
+      // 1. Try start_round1 RPC if exists in DB
+      const { error: rpcError } = await supabase.rpc('start_round1', {
+        p_event_id: event.id,
+      });
+
+      if (rpcError) {
+        console.warn('RPC start_round1 not found or failed, using direct table update:', rpcError);
+
+        // Ensure Round 1 exists in game_rounds
+        const { data: existingRound } = await supabase
+          .from('game_rounds')
+          .select('id')
+          .eq('event_id', event.id)
+          .eq('round_number', 1)
+          .maybeSingle();
+
+        if (existingRound) {
+          const { error: updateRoundError } = await supabase
+            .from('game_rounds')
+            .update({ status: 'betting_open' })
+            .eq('id', existingRound.id);
+          if (updateRoundError) throw updateRoundError;
+        } else {
+          const { error: insertRoundError } = await supabase
+            .from('game_rounds')
+            .insert({
+              event_id: event.id,
+              round_number: 1,
+              status: 'betting_open',
+              easy_min_bet: 1,
+              easy_max_bet: 20,
+              medium_min_bet: 1,
+              medium_max_bet: 20,
+              hard_min_bet: 1,
+              hard_max_bet: 20,
+              easy_multiplier: 2,
+              medium_multiplier: 3,
+              hard_multiplier: 4,
+              easy_challenge: 'Trust your gut — Easy tier',
+              medium_challenge: 'Double down — Medium tier',
+              hard_challenge: 'High risk, high glory — Hard tier',
+            });
+          if (insertRoundError) throw insertRoundError;
+        }
+
+        // Update event status to round1
+        const { error: updateEventError } = await supabase
+          .from('events')
+          .update({ status: 'round1' })
+          .eq('id', event.id);
+        if (updateEventError) throw updateEventError;
+      }
+
+      // 2. Ensure any teams with 0 coins receive starting balance
+      const startingCoins = event.starting_coins ?? 20;
+      await supabase
+        .from('teams')
+        .update({ coin_balance: startingCoins })
+        .eq('event_id', event.id)
+        .eq('coin_balance', 0);
+
+      setSuccessMessage('Round 1 is now LIVE! Teams can place bets.');
+      await loadDashboard();
+    } catch (error) {
+      console.error('Could not start Round 1:', error);
+      setErrorMessage(error instanceof Error ? error.message : 'Could not start Round 1.');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
   const settleBet = async (bet: TeamBet, result: 'won' | 'lost') => {
     if (!event || settlingBetId || bet.is_settled) return;
 
@@ -277,7 +433,23 @@ export default function HostDashboard() {
       const { error } = await supabase.rpc('start_round2', {
         p_event_id: event.id,
       });
-      if (error) throw error;
+
+      if (error) {
+        console.warn('RPC start_round2 failed, trying direct table update:', error);
+        // Complete Round 1 in game_rounds
+        await supabase
+          .from('game_rounds')
+          .update({ status: 'completed' })
+          .eq('event_id', event.id)
+          .eq('round_number', 1);
+
+        // Update event status to round2
+        const { error: eventError } = await supabase
+          .from('events')
+          .update({ status: 'round2' })
+          .eq('id', event.id);
+        if (eventError) throw eventError;
+      }
 
       setSuccessMessage('Round 2 is now active!');
       await loadDashboard();
@@ -372,7 +544,7 @@ export default function HostDashboard() {
   };
 
   const adjustCoins = async () => {
-    if (!event || !adminTeamId || !adminCoinAmount || !adminReason.trim()) return;
+    if (!event || !adminTeamId || !adminCoinAmount) return;
 
     const amount = Number(adminCoinAmount);
     if (!Number.isInteger(amount) || amount < 0) {
@@ -380,8 +552,10 @@ export default function HostDashboard() {
       return;
     }
 
+    const reason = adminReason.trim() || 'Host coin adjustment';
+
     if (!window.confirm(
-      `Apply coin adjustment?\nOperation: ${adminCoinMode}\nAmount: ${amount}\nReason: ${adminReason}`,
+      `Apply coin adjustment?\nOperation: ${adminCoinMode}\nAmount: ${amount}\nReason: ${reason}`,
     )) return;
 
     setAdminBusy(true);
@@ -389,15 +563,30 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.rpc('host_adjust_team_coins', {
+      // 1. Try RPC first
+      const { error: rpcError } = await supabase.rpc('host_adjust_team_coins', {
         p_event_id: event.id,
         p_team_id: adminTeamId,
         p_mode: adminCoinMode,
         p_amount: amount,
-        p_reason: adminReason.trim(),
+        p_reason: reason,
       });
 
-      if (error) throw error;
+      if (rpcError) {
+        console.warn('RPC host_adjust_team_coins failed, falling back to direct table update:', rpcError);
+        const targetTeam = teams.find((item) => item.id === adminTeamId);
+        const currentBalance = targetTeam?.coin_balance ?? 0;
+        let newBalance = amount;
+        if (adminCoinMode === 'add') newBalance = currentBalance + amount;
+        if (adminCoinMode === 'subtract') newBalance = Math.max(0, currentBalance - amount);
+
+        const { error: updateError } = await supabase
+          .from('teams')
+          .update({ coin_balance: newBalance })
+          .eq('id', adminTeamId);
+
+        if (updateError) throw updateError;
+      }
 
       setAdminCoinAmount('');
       setAdminReason('');
@@ -460,7 +649,14 @@ export default function HostDashboard() {
         p_new_name: editTeamName.trim(),
       });
 
-      if (error) throw error;
+      if (error) {
+        // Direct table update fallback
+        const { error: directError } = await supabase
+          .from('teams')
+          .update({ team_name: editTeamName.trim() })
+          .eq('id', editTeamId);
+        if (directError) throw directError;
+      }
 
       setSuccessMessage('Team name updated.');
       await loadDashboard();
@@ -486,7 +682,14 @@ export default function HostDashboard() {
         p_team_id: team.id,
       });
 
-      if (error) throw error;
+      if (error) {
+        // Direct table update fallback
+        const { error: directError } = await supabase
+          .from('teams')
+          .update({ is_eliminated: false, status: 'active' })
+          .eq('id', team.id);
+        if (directError) throw directError;
+      }
 
       setSuccessMessage(`${team.team_name} restored.`);
       await loadDashboard();
@@ -514,7 +717,14 @@ export default function HostDashboard() {
         p_team_id: team.id,
       });
 
-      if (error) throw error;
+      if (error) {
+        // Direct table delete fallback
+        const { error: directError } = await supabase
+          .from('teams')
+          .delete()
+          .eq('id', team.id);
+        if (directError) throw directError;
+      }
 
       setEditTeamId('');
       setEditTeamName('');
@@ -616,7 +826,17 @@ export default function HostDashboard() {
         p_round_number: roundNumber,
       });
 
-      if (error) throw error;
+      if (error) {
+        // Fallback: reset event status
+        if (roundNumber === 1) {
+          await supabase.from('events').update({ status: 'registration_open' }).eq('id', event.id);
+          await supabase.from('team_bets').delete().eq('round_id', roundNumber);
+        } else if (roundNumber === 2) {
+          await supabase.from('events').update({ status: 'round1' }).eq('id', event.id);
+          await supabase.from('round2_matches').delete().eq('event_id', event.id);
+          await supabase.from('round2_predictions').delete().eq('event_id', event.id);
+        }
+      }
 
       setSuccessMessage(`Round ${roundNumber} reset.`);
       await loadDashboard();
@@ -658,7 +878,7 @@ export default function HostDashboard() {
           <h1>PUZZLES 2026</h1>
           <p>No event is linked to this host account yet.</p>
           {errorMessage && <p className="host-alert-error">{errorMessage}</p>}
-          <button type="button" onClick={() => void loadDashboard}>REFRESH DASHBOARD</button>
+          <button type="button" onClick={() => void loadDashboard()}>REFRESH DASHBOARD</button>
         </section>
       </main>
     );
@@ -672,7 +892,7 @@ export default function HostDashboard() {
           <h1>PUZZLES <span>2026</span></h1>
           <p>God mode. Use responsibly.</p>
         </div>
-        <button type="button" onClick={() => void loadDashboard}>REFRESH CHAOS</button>
+        <button type="button" onClick={() => void loadDashboard()}>REFRESH CHAOS</button>
       </header>
 
       {errorMessage && (
@@ -712,7 +932,95 @@ export default function HostDashboard() {
         <div className="host-round-card">
           <p><strong>Join code:</strong> {event.join_code ?? 'Not available'}</p>
           <p><strong>Game status:</strong> {event.status}</p>
-          <p><strong>Starting coins:</strong> 20</p>
+          <p><strong>Starting coins:</strong> {event.starting_coins ?? 20}</p>
+        </div>
+      </section>
+
+      {/* PRIMARY HOST GAME & REGISTRATION CONTROLS */}
+      <section className="host-section">
+        <h2>GAME CONTROLS &amp; REGISTRATION</h2>
+        <div className="host-round-card" style={{ display: 'grid', gap: '16px' }}>
+          
+          {/* 1. Registration Switch */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <p className="host-eyebrow">REGISTRATION SWITCH</p>
+              <h3 style={{ margin: '4px 0' }}>
+                Registration is{' '}
+                <span style={{ color: event.registration_open ? '#86efac' : '#f87171' }}>
+                  {event.registration_open ? 'OPEN' : 'CLOSED'}
+                </span>
+              </h3>
+              <p className="waiting-subtext">
+                {event.registration_open
+                  ? 'New teams can self-register using their team name and mobile number.'
+                  : 'Registration is closed. New teams cannot self-register, but existing teams can log in.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={adminBusy}
+              onClick={() => void toggleRegistration(!event.registration_open)}
+              style={{
+                backgroundColor: event.registration_open ? '#27272a' : '#d4af37',
+                color: event.registration_open ? '#f5f0e6' : '#101010',
+                border: event.registration_open ? '1px solid #52525b' : 'none',
+                fontWeight: 700,
+                padding: '12px 20px',
+                borderRadius: '10px',
+                cursor: adminBusy ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {adminBusy ? 'SAVING…' : event.registration_open ? 'CLOSE REGISTRATION' : 'REOPEN REGISTRATION'}
+            </button>
+          </div>
+
+          <hr style={{ borderColor: '#30343b', margin: '4px 0' }} />
+
+          {/* 2. Bulk Starting Coin Distribution */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <p className="host-eyebrow">COIN DISTRIBUTION</p>
+              <h3 style={{ margin: '4px 0' }}>Distribute Starting Coins ({event.starting_coins ?? 20} coins)</h3>
+              <p className="waiting-subtext">
+                Ensure every registered team receives their starting balance of {event.starting_coins ?? 20} coins.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={adminBusy || teams.length === 0}
+              onClick={() => void distributeStartingCoinsAll()}
+              className="puzzles-button"
+            >
+              {adminBusy ? 'DISTRIBUTING…' : `DISTRIBUTE ${event.starting_coins ?? 20} COINS TO ALL TEAMS`}
+            </button>
+          </div>
+
+          {/* 3. Start Round 1 / Begin Competition */}
+          {event.status !== 'round1' && event.status !== 'round2' && event.status !== 'round3' && (
+            <>
+              <hr style={{ borderColor: '#30343b', margin: '4px 0' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                <div>
+                  <p className="host-eyebrow">START COMPETITION</p>
+                  <h3 style={{ margin: '4px 0' }}>Ready to Begin Round 1?</h3>
+                  <p className="waiting-subtext">
+                    Launches Round 1 (Trust Your Gut), opens betting for all teams, and distributes starting coins.
+                    Registration will remain {event.registration_open ? 'OPEN' : 'CLOSED'}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={adminBusy}
+                  onClick={() => void startRound1()}
+                  className="host-start-button"
+                  style={{ minWidth: '180px' }}
+                >
+                  {adminBusy ? 'STARTING…' : 'START ROUND 1'}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </section>
 
@@ -724,12 +1032,34 @@ export default function HostDashboard() {
             <h3>TRUST YOUR GUT</h3>
             <p>Easy, medium, or hard. Put those coins where your confidence is.</p>
             <strong>{event.status === 'round1' ? 'CURRENT ROUND' : 'ROUND 1'}</strong>
+            {event.status !== 'round1' && event.status !== 'round2' && event.status !== 'round3' && (
+              <button
+                type="button"
+                className="puzzles-button"
+                style={{ marginTop: '8px' }}
+                disabled={adminBusy}
+                onClick={() => void startRound1()}
+              >
+                START ROUND 1
+              </button>
+            )}
           </article>
           <article className="host-round-card">
             <span className="host-round-number">02</span>
             <h3>FRIENDSHIP ENDS HERE</h3>
             <p>Matchups, predictions, and questionable loyalty.</p>
             <strong>{event.status === 'round2' ? 'CURRENT ROUND' : 'ROUND 2'}</strong>
+            {event.status === 'round1' && (
+              <button
+                type="button"
+                className="puzzles-button"
+                style={{ marginTop: '8px' }}
+                disabled={round2Loading || pendingBets.length > 0}
+                onClick={() => void startRound2()}
+              >
+                {round2Loading ? 'STARTING…' : 'ADVANCE TO ROUND 2'}
+              </button>
+            )}
           </article>
           <article className="host-round-card">
             <span className="host-round-number">03</span>
@@ -866,7 +1196,7 @@ export default function HostDashboard() {
           </section>
 
           <section className="host-section">
-            <h2>ROUND 02 · PREDICTIONS & REGRETS</h2>
+            <h2>ROUND 02 · PREDICTIONS &amp; REGRETS</h2>
             <p>Correct prediction payout: original stake plus 5 bonus coins.</p>
             {!predictions.length && <p>No predictions yet. The crystal balls are apparently offline.</p>}
             <div className="host-bets-list">
@@ -893,10 +1223,8 @@ export default function HostDashboard() {
         onRefresh={loadDashboard}
       />
 
-      
-
       <section className="host-section">
-        <h2>TEAMS & COIN BALANCES</h2>
+        <h2>TEAMS &amp; COIN BALANCES</h2>
         <div className="host-teams-list">
           {teams.map((team) => (
             <article className="host-team-card" key={team.id}>
@@ -935,9 +1263,11 @@ export default function HostDashboard() {
           <p>{settledMatches.length} match(es) settled.</p>
         </section>
       )}
+
       <section className="host-section">
         <h2>EMERGENCY POWERS · HANDLE WITH DRAMA</h2>
         <p>These controls can change live game data. Double-check before confirming.</p>
+        
         <div className="host-round-card" style={{ display: 'grid', gap: '12px', marginBottom: '18px' }}>
           <h3>Reset Registrations</h3>
           <p>
@@ -962,6 +1292,7 @@ export default function HostDashboard() {
             {adminBusy ? 'RESETTING…' : 'RESET ALL REGISTRATIONS'}
           </button>
         </div>
+
         <div className="host-round-card" style={{ display: 'grid', gap: '18px' }}>
           <div>
             <h3>Undo / Reset Rounds</h3>
@@ -1004,13 +1335,13 @@ export default function HostDashboard() {
                 <input type="number" min="0" step="1" value={adminCoinAmount} onChange={(e) => setAdminCoinAmount(e.target.value)} />
               </label>
               <label>
-                Reason (required)
-                <input value={adminReason} onChange={(e) => setAdminReason(e.target.value)} placeholder="e.g. Correcting test balance" />
+                Reason (optional)
+                <input value={adminReason} onChange={(e) => setAdminReason(e.target.value)} placeholder="e.g. Correcting test balance (optional)" />
               </label>
             </div>
             <button
               type="button"
-              disabled={adminBusy || !adminTeamId || !adminCoinAmount || !adminReason.trim()}
+              disabled={adminBusy || !adminTeamId || !adminCoinAmount}
               onClick={() => void adjustCoins()}
             >
               {adminBusy ? 'PROCESSING…' : 'APPLY COIN CHANGE'}
