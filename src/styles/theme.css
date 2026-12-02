@@ -182,17 +182,9 @@ input {
   outline-offset: 2px;
 }
 
-.puzzles-page section button:first-of-type {
-  background: #d4af37;
-  border: 1px solid #d4af37;
-  color: #101010;
-}
-
-.puzzles-page section button + button {
-  background: #242424;
-  border: 1px solid #49402b;
-  color: #f5f0e6;
-}
+/* Removed over-broad first-of-type gold rule — caused difficulty cards and
+   prediction buttons to always highlight the first button regardless of state.
+   Submit buttons get their gold from .puzzles-button / .waiting-submit-bet. */
 
 .puzzles-page section button[type="button"] {
   transition: background 0.2s ease;
