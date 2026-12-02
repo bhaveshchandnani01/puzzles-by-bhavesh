@@ -900,6 +900,32 @@ export default function HostDashboard() {
           <button type="button" onClick={() => void loadDashboard()}>REFRESH CHAOS</button>
           <button
             type="button"
+            disabled={adminBusy}
+            onClick={async () => {
+              if (!event || adminBusy) return
+              if (!window.confirm(
+                'Reset ALL rounds?\n\nThis clears all bets, matches, predictions, and auction cards.\nTeams stay registered. Everyone gets their starting coins back.'
+              )) return
+              setAdminBusy(true)
+              setErrorMessage('')
+              setSuccessMessage('')
+              try {
+                const { error } = await supabase.rpc('dev_reset_all_rounds', { p_event_id: event.id })
+                if (error) throw error
+                setSuccessMessage('All rounds reset. Back to Round 1.')
+                await loadDashboard()
+              } catch (err) {
+                setErrorMessage(err instanceof Error ? err.message : 'Reset failed.')
+              } finally {
+                setAdminBusy(false)
+              }
+            }}
+            style={{ borderColor: '#7c3aed', color: '#c4b5fd' }}
+          >
+            {adminBusy ? 'RESETTING…' : 'RESET ALL ROUNDS'}
+          </button>
+          <button
+            type="button"
             onClick={() => void signOut()}
             style={{ borderColor: '#713a35', color: '#f0a0a0' }}
           >
@@ -1337,48 +1363,6 @@ export default function HostDashboard() {
             }}
           >
             {adminBusy ? 'RESETTING…' : 'RESET ALL REGISTRATIONS'}
-          </button>
-        </div>
-
-        <div className="host-round-card" style={{ display: 'grid', gap: '12px', marginBottom: '18px' }}>
-          <h3>Reset All Rounds (Dev)</h3>
-          <p>
-            Clears all bets, matches, predictions, and auction cards. Restores every team's balance to starting coins and un-eliminates everyone. Event goes back to Round 1. Teams stay registered.
-          </p>
-          <button
-            type="button"
-            disabled={adminBusy}
-            onClick={async () => {
-              if (!event || adminBusy) return
-              if (!window.confirm(
-                'Reset ALL rounds?\n\nThis clears all bets, matches, predictions, and auction cards.\nTeams stay registered. Everyone gets their starting coins back.'
-              )) return
-              setAdminBusy(true)
-              setErrorMessage('')
-              setSuccessMessage('')
-              try {
-                const { error } = await supabase.rpc('dev_reset_all_rounds', { p_event_id: event.id })
-                if (error) throw error
-                setSuccessMessage('All rounds reset. Back to Round 1.')
-                await loadDashboard()
-              } catch (err) {
-                setErrorMessage(err instanceof Error ? err.message : 'Reset failed.')
-              } finally {
-                setAdminBusy(false)
-              }
-            }}
-            style={{
-              backgroundColor: '#7c3aed',
-              color: '#ffffff',
-              border: 'none',
-              padding: '12px 18px',
-              borderRadius: '8px',
-              fontWeight: 700,
-              cursor: adminBusy ? 'not-allowed' : 'pointer',
-              opacity: adminBusy ? 0.6 : 1,
-            }}
-          >
-            {adminBusy ? 'RESETTING…' : 'RESET ALL ROUNDS'}
           </button>
         </div>
 
