@@ -4,6 +4,171 @@ import { useAuth } from '../contexts/AuthContext';
 import type { Event, Team } from '../types';
 import Round3HostPanel from '../components/Round3HostPanel';
 
+type CardDraft = { title: string; effect: string; rules: string; min_bid: string; slot: string }
+type ManagedCard = { id: string; card_number: number; title: string; effect: string; rules: string | null; min_bid: number; status: string; slot: string }
+
+const blankDraft = (): CardDraft => ({ title: '', effect: '', rules: '', min_bid: '1', slot: '' })
+const SLOTS = ['A', 'B', 'C', 'D', 'E']
+
+function CardManager({ eventId }: { eventId: string }) {
+  const [cards, setCards] = useState<ManagedCard[]>([])
+  const [drafts, setDrafts] = useState<CardDraft[]>([blankDraft(), blankDraft(), blankDraft(), blankDraft(), blankDraft()])
+  const [editId, setEditId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState<CardDraft>(blankDraft())
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+
+  const biddingLocked = cards.some(c => ['bidding_open', 'bidding_closed', 'resolved'].includes(c.status))
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('auction_cards')
+      .select('id, card_number, title, effect, rules, min_bid, status')
+      .eq('event_id', eventId)
+      .order('card_number')
+    if (error) { setErr(error.message); return }
+    setCards((data ?? []) as ManagedCard[])
+  }, [eventId])
+
+  useEffect(() => { void load() }, [load])
+
+  async function saveCard(i: number) {
+    const d = drafts[i]
+    if (!d.title.trim() || !d.effect.trim() || !d.slot) { setErr('Title, effect, and slot are required.'); return }
+    const minBid = Number(d.min_bid)
+    if (!Number.isInteger(minBid) || minBid < 1) { setErr('Minimum bid must be a positive whole number.'); return }
+    setBusy(true); setErr(''); setMsg('')
+    try {
+      const { error } = await supabase.rpc('create_round3_card', {
+        p_event_id: eventId,
+        p_card_number: i + 1,
+        p_title: d.title.trim(),
+        p_effect: d.effect.trim(),
+        p_rules: d.rules.trim() || null,
+        p_min_bid: minBid,
+      })
+      if (error) throw error
+      setMsg(`Card ${i + 1} saved.`)
+      await load()
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to save card.') }
+    finally { setBusy(false) }
+  }
+
+  async function saveEdit() {
+    if (!editId) return
+    if (!editDraft.title.trim() || !editDraft.effect.trim()) { setErr('Title and effect are required.'); return }
+    const minBid = Number(editDraft.min_bid)
+    if (!Number.isInteger(minBid) || minBid < 1) { setErr('Minimum bid must be a positive whole number.'); return }
+    setBusy(true); setErr(''); setMsg('')
+    try {
+      const { error } = await supabase.rpc('update_round3_card', {
+        p_card_id: editId,
+        p_title: editDraft.title.trim(),
+        p_effect: editDraft.effect.trim(),
+        p_rules: editDraft.rules.trim() || null,
+        p_min_bid: minBid,
+      })
+      if (error) throw error
+      setMsg('Card updated.')
+      setEditId(null)
+      await load()
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to update card.') }
+    finally { setBusy(false) }
+  }
+
+  async function deleteCard(id: string) {
+    if (!window.confirm('Delete this card?')) return
+    setBusy(true); setErr(''); setMsg('')
+    try {
+      const { error } = await supabase.rpc('delete_round3_card', { p_card_id: id })
+      if (error) throw error
+      setMsg('Card deleted.')
+      await load()
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to delete card.') }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <section className="host-section">
+      <h2>ROUND 3 CARDS</h2>
+      <p>Create all five cards before Round 3 starts. Cards stay hidden from teams until the auction is resolved.</p>
+
+      {err && <p role="alert" className="host-alert host-alert-error">{err}</p>}
+      {msg && <p role="status" className="host-alert host-alert-success">{msg}</p>}
+
+      {/* Existing cards */}
+      {cards.length > 0 && (
+        <div className="host-bets-list" style={{ marginBottom: 20 }}>
+          {cards.map(card => (
+            <article className="host-bet-card" key={card.id}>
+              <div className="host-bet-details" style={{ flex: 1 }}>
+                {editId === card.id ? (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <input value={editDraft.title} placeholder="Title" onChange={e => setEditDraft(d => ({ ...d, title: e.target.value }))} />
+                    <textarea value={editDraft.effect} placeholder="Effect" onChange={e => setEditDraft(d => ({ ...d, effect: e.target.value }))} />
+                    <textarea value={editDraft.rules} placeholder="Rules (optional)" onChange={e => setEditDraft(d => ({ ...d, rules: e.target.value }))} />
+                    <input type="number" min="1" value={editDraft.min_bid} placeholder="Min bid" onChange={e => setEditDraft(d => ({ ...d, min_bid: e.target.value }))} />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" disabled={busy} onClick={() => void saveEdit()}>SAVE</button>
+                      <button type="button" onClick={() => setEditId(null)}>CANCEL</button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <h3>Card {card.card_number}: {card.title}</h3>
+                    <p>{card.effect}</p>
+                    {card.rules && <p>Rules: {card.rules}</p>}
+                    <p>Min bid: {card.min_bid} · Status: {card.status}</p>
+                  </>
+                )}
+              </div>
+              {!biddingLocked && editId !== card.id && (
+                <div className="host-bet-actions">
+                  <button type="button" disabled={busy} onClick={() => {
+                    setEditId(card.id)
+                    setEditDraft({ title: card.title, effect: card.effect, rules: card.rules ?? '', min_bid: String(card.min_bid), slot: '' })
+                    setErr('')
+                  }}>EDIT</button>
+                  <button type="button" disabled={busy} onClick={() => void deleteCard(card.id)}>DELETE</button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Create remaining cards */}
+      {!biddingLocked && cards.length < 5 && (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <p className="host-eyebrow">{cards.length}/5 CARDS CREATED</p>
+          {drafts.slice(cards.length).map((d, offset) => {
+            const i = cards.length + offset
+            return (
+              <fieldset key={i} style={{ display: 'grid', gap: 8, border: '1px solid #30343b', borderRadius: 12, padding: 16 }}>
+                <legend style={{ color: '#d4af37', fontWeight: 700 }}>Card {i + 1}</legend>
+                <label>Title<input value={d.title} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} /></label>
+                <label>Effect<textarea value={d.effect} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, effect: e.target.value } : x))} /></label>
+                <label>Rules (optional)<textarea value={d.rules} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, rules: e.target.value } : x))} /></label>
+                <label>Minimum bid<input type="number" min="1" value={d.min_bid} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, min_bid: e.target.value } : x))} /></label>
+                <button type="button" disabled={busy} onClick={() => void saveCard(i)}>SAVE CARD {i + 1}</button>
+              </fieldset>
+            )
+          })}
+        </div>
+      )}
+
+      {cards.length === 5 && !biddingLocked && (
+        <p style={{ color: '#86efac', fontWeight: 700, marginTop: 8 }}>✓ All 5 cards ready for Round 3.</p>
+      )}
+
+      {biddingLocked && (
+        <p className="waiting-subtext">Cards are locked — bidding has opened.</p>
+      )}
+    </section>
+  )
+}
+
 
 type GameRound = {
   id: string;
@@ -1062,6 +1227,9 @@ export default function HostDashboard() {
           )}
         </div>
       </section>
+
+      {/* ROUND 3 CARD MANAGEMENT — available at all times */}
+      <CardManager eventId={event.id} />
 
       <section className="host-section">
         <h2>THE ROAD AHEAD</h2>

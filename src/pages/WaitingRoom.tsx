@@ -71,7 +71,7 @@ export function WaitingRoom() {
   const [eventInfo, setEventInfo] = useState<EventInfo | null>(null)
   const [round, setRound] = useState<GameRound | null>(null)
   const [bet, setBet] = useState<TeamBet | null>(null)
-  const [round2Matches, setRound2Matches] = useState<Round2Match[]>([])
+  const [, setRound2Matches] = useState<Round2Match[]>([])
   const [round2Predictions, setRound2Predictions] = useState<Round2Prediction[]>([])
   const [stakeTarget, setStakeTarget] = useState('')
   const [stakeAmount, setStakeAmount] = useState('')
