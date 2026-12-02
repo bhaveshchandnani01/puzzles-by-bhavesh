@@ -1,32 +1,49 @@
-# React + TypeScript + Vite
+# COINSPIRACY — Puzzles 2026
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A live game-show web app for running **COINSPIRACY**, a multi-round coin-betting competition played in a room with a single host and multiple competing teams.
 
-Currently, two official plugins are available:
+## What it does
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Teams register with a team name and password (no email required), receive a starting coin balance, and compete across three rounds. The host controls the game from a separate dashboard — opening rounds, settling outcomes, and managing teams in real time.
 
-## React Compiler
+All state is live-synced via Supabase Realtime, so every team's screen updates the moment the host takes an action.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Rounds
 
-## Expanding the Oxlint configuration
+**Round 1 — Trust Your Gut**
+Teams pick a difficulty tier (Easy ×2, Medium ×3, Hard ×4) and bet coins on a challenge. The host manually marks each bet won or lost, and coin balances update accordingly.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+**Round 2 — Friendship Ends Here**
+The host creates head-to-head matchups between teams. Teams predict which side will win and stake coins on it. The host declares a winner; the losing team is eliminated and correct predictors earn a bonus.
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
+**Round 3 — Blind Card Auction**
+The host creates four power-up cards with visible titles and effects. Teams submit secret bids. After the host closes bidding, all bids are revealed simultaneously, the highest bidder wins each card, and only winning bids are deducted.
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Tech stack
+
+- **React 19** + **TypeScript** + **Vite**
+- **Tailwind CSS v4**
+- **Supabase** — Postgres database, Auth, Edge Functions, Realtime subscriptions
+- Custom team auth via a Supabase Edge Function (`puzzles-auth`) — teams log in with a team name and password, no email or OTP
+
+## Running locally
+
+1. Clone the repo and install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Create a `.env` file at the project root:
+   ```
+   VITE_SUPABASE_URL=your_supabase_project_url
+   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+   ```
+
+3. Start the dev server:
+   ```bash
+   npm run dev
+   ```
+
+## Host access
+
+The host email is hardcoded in `src/contexts/AuthContext.tsx`. Update `HOST_EMAILS` to your own email before deploying. The host account must be created directly in Supabase Auth.
