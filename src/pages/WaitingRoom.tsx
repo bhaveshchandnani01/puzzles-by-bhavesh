@@ -41,6 +41,11 @@ type Round2Prediction = {
   payout: number
 }
 
+type EventInfo = {
+  status: string
+  round2_staking_open: boolean
+}
+
 type TeamBet = {
   id: string
   round_id: string
@@ -63,14 +68,15 @@ export function WaitingRoom() {
   const { team, signOut } = useAuth()
 
   const [teams, setTeams] = useState<Team[]>([])
+  const [eventInfo, setEventInfo] = useState<EventInfo | null>(null)
   const [round, setRound] = useState<GameRound | null>(null)
   const [bet, setBet] = useState<TeamBet | null>(null)
   const [round2Matches, setRound2Matches] = useState<Round2Match[]>([])
   const [round2Predictions, setRound2Predictions] = useState<Round2Prediction[]>([])
-  const [predictionTarget, setPredictionTarget] = useState('')
-  const [predictionAmount, setPredictionAmount] = useState('')
-  const [predictionLoading, setPredictionLoading] = useState(false)
-  const [predictionMessage, setPredictionMessage] = useState('')
+  const [stakeTarget, setStakeTarget] = useState('')
+  const [stakeAmount, setStakeAmount] = useState('')
+  const [stakeLoading, setStakeLoading] = useState(false)
+  const [stakeMessage, setStakeMessage] = useState('')
   const [difficulty, setDifficulty] = useState<Difficulty>('easy')
   const [amount, setAmount] = useState('')
 
@@ -85,7 +91,7 @@ export function WaitingRoom() {
       return
     }
 
-    const [teamsResult, roundsResult, matchesResult, predictionsResult] = await Promise.all([
+    const [teamsResult, roundsResult, matchesResult, predictionsResult, eventResult] = await Promise.all([
       supabase
         .from('teams')
         .select(
@@ -115,6 +121,12 @@ export function WaitingRoom() {
         .eq('event_id', team.event_id)
         .eq('bettor_team_id', team.id)
         .order('created_at', { ascending: true }),
+
+      supabase
+        .from('events')
+        .select('status, round2_staking_open')
+        .eq('id', team.event_id)
+        .maybeSingle(),
     ])
 
     if (teamsResult.error) {
@@ -139,6 +151,13 @@ export function WaitingRoom() {
       return
     }
     setRound2Predictions((predictionsResult.data ?? []) as Round2Prediction[])
+
+    if (eventResult.error) {
+      setError(eventResult.error.message)
+      setLoading(false)
+      return
+    }
+    setEventInfo(eventResult.data as EventInfo | null)
 
     if (roundsResult.error) {
       setError(roundsResult.error.message)
@@ -329,59 +348,69 @@ export function WaitingRoom() {
     setBetLoading(false)
   }
 
-  const activeRound2Matches = round2Matches.filter((match) => match.status === 'pending')
-  const myPredictionForTarget = (targetTeamId: string) =>
-    round2Predictions.find((prediction) => prediction.target_team_id === targetTeamId)
+  const myPrediction = round2Predictions[0] ?? null
+  const stakingOpen = eventInfo?.round2_staking_open ?? false
+  const isRound2 = eventInfo?.status === 'round2'
 
-  async function submitRound2Prediction() {
-    if (!team?.event_id || !predictionTarget || predictionLoading) return
+  async function submitStake() {
+    if (!team?.event_id || !stakeTarget || stakeLoading) return
 
-    const amountToStake = Number(predictionAmount)
-    if (!Number.isSafeInteger(amountToStake) || amountToStake <= 0) {
-      setPredictionMessage('Enter a whole number greater than zero. We cannot accept vibes as currency.')
+    const amount = Number(stakeAmount)
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setStakeMessage('Enter a whole number greater than zero.')
       return
     }
-    if (amountToStake > currentBalance) {
-      setPredictionMessage('Insufficient coins. Your financial advisor has left the chat.')
-      return
-    }
-    if (ownTeam.is_eliminated || ownTeam.status === 'eliminated') {
-      setPredictionMessage('Eliminated teams cannot place predictions. Please haunt responsibly.')
-      return
-    }
-    if (myPredictionForTarget(predictionTarget)) {
-      setPredictionMessage('You have already backed this team. One questionable decision per team, please.')
+    if (amount > currentBalance) {
+      setStakeMessage('Insufficient coins.')
       return
     }
 
-    const target = teams.find((item) => item.id === predictionTarget)
-    const confirmed = window.confirm(
-      `You're backing ${target?.team_name ?? 'this team'} with ${amountToStake} coins?\n\nA correct prediction returns your stake plus 5 bonus coins. If you're wrong, pretend this never happened.`,
-    )
-    if (!confirmed) return
+    const target = teams.find(t => t.id === stakeTarget)
+    if (!window.confirm(
+      `Back ${target?.team_name ?? 'this team'} with ${amount} coins?\n\nCorrect prediction returns your stake plus 5 bonus coins.`
+    )) return
 
-    setPredictionLoading(true)
-    setPredictionMessage('')
-    const { error: predictionError } = await supabase.rpc('place_round2_prediction', {
+    setStakeLoading(true)
+    setStakeMessage('')
+    const { error } = await supabase.rpc('place_round2_prediction', {
       p_event_id: team.event_id,
-      p_target_team_id: predictionTarget,
-      p_amount: amountToStake,
+      p_target_team_id: stakeTarget,
+      p_amount: amount,
     })
 
-    if (predictionError) {
-      setPredictionMessage(predictionError.message)
+    if (error) {
+      setStakeMessage(error.message)
     } else {
-      setPredictionMessage('PREDICTION LOCKED. The audacity has been recorded.')
-      setPredictionAmount('')
-      setPredictionTarget('')
+      setStakeMessage('Stake locked in.')
+      setStakeAmount('')
+      setStakeTarget('')
       await loadData()
     }
-    setPredictionLoading(false)
+    setStakeLoading(false)
   }
 
   return (
     <main className="puzzles-page waiting-page">
       <div className="waiting-shell">
+        {(ownTeam.is_eliminated || ownTeam.status === 'eliminated') && (
+          <div role="alert" style={{
+            width: '100%',
+            padding: '18px 20px',
+            marginBottom: '12px',
+            borderRadius: '14px',
+            border: '1px solid #713a35',
+            background: 'linear-gradient(135deg, #2b1717, #1e1010)',
+            color: '#f0a0a0',
+          }}>
+            <p style={{ margin: 0, fontWeight: 800, fontSize: '13px', letterSpacing: '0.08em' }}>
+              YOUR TEAM HAS BEEN ELIMINATED
+            </p>
+            <p style={{ margin: '6px 0 0', fontSize: '13px', color: '#d4a0a0', lineHeight: 1.6 }}>
+              You're out of the Round 2 duels — but you still hold your coins and can bid in Round 3.
+            </p>
+          </div>
+        )}
+
         <header className="waiting-header">
           <div className="waiting-mark">♛</div>
           <p className="waiting-eyebrow">PUZZLES 2026 · THE CHAOS DEPARTMENT</p>
@@ -395,7 +424,13 @@ export function WaitingRoom() {
           </p>
           <div className="waiting-status">
             <span className="waiting-status-dot" />
-            {bettingOpen ? 'ROUND 1 · BETTING OPEN' : 'WAITING FOR HOST'}
+            {bettingOpen
+              ? 'ROUND 1 · BETTING OPEN'
+              : isRound2
+                ? stakingOpen ? 'ROUND 2 · STAKING OPEN' : 'ROUND 2 · MATCHUPS IN PROGRESS'
+                : eventInfo?.status === 'round3'
+                  ? 'ROUND 3 · BLIND AUCTION'
+                  : 'WAITING FOR HOST'}
           </div>
         </header>
 
@@ -555,69 +590,91 @@ export function WaitingRoom() {
           )}
         </section>
 
-        <section className="waiting-betting">
-          <p className="waiting-label">ROUND 02</p>
-          <h2>Pick Your Favorite Future Victim</h2>
-          <p className="waiting-description">
-            Pick a team in an open matchup and put your coins behind your questionable judgment. Correct predictions return your stake plus 5 bonus coins.
-          </p>
+        {isRound2 && (
+          <section className="waiting-betting">
+            <p className="waiting-label">ROUND 02</p>
+            <h2>Back a Team</h2>
+            <p className="waiting-description">
+              Pick one team to back. If they win their match, you get your stake back plus 5 bonus coins.
+            </p>
 
-          {activeRound2Matches.length === 0 ? (
-            <p className="waiting-message">No matchups yet. The host is still arranging the drama.</p>
-          ) : (
-            <>
-              <div className="waiting-difficulty-list">
-                {activeRound2Matches.map((match) => {
-                  const teamAItem = teams.find((item) => item.id === match.team_a_id)
-                  const teamBItem = teams.find((item) => item.id === match.team_b_id)
-                  const targetA = myPredictionForTarget(match.team_a_id)
-                  const targetB = myPredictionForTarget(match.team_b_id)
-                  return (
-                    <article key={match.id} className="waiting-difficulty">
-                      <span className="waiting-difficulty-top">
-                        <span>{teamAItem?.team_name ?? 'Team A'} vs {teamBItem?.team_name ?? 'Team B'}</span>
-                      </span>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
-                        <button type="button" className={predictionTarget === match.team_a_id ? 'waiting-submit-bet' : ''} disabled={Boolean(targetA) || predictionLoading || ownTeam.is_eliminated || ownTeam.status === 'eliminated'} onClick={() => { setPredictionTarget(match.team_a_id); setPredictionMessage('') }}>
-                          {targetA ? `Backed ${teamAItem?.team_name ?? 'Team A'}` : `Back ${teamAItem?.team_name ?? 'Team A'}`}
-                        </button>
-                        <button type="button" className={predictionTarget === match.team_b_id ? 'waiting-submit-bet' : ''} disabled={Boolean(targetB) || predictionLoading || ownTeam.is_eliminated || ownTeam.status === 'eliminated'} onClick={() => { setPredictionTarget(match.team_b_id); setPredictionMessage('') }}>
-                          {targetB ? `Backed ${teamBItem?.team_name ?? 'Team B'}` : `Back ${teamBItem?.team_name ?? 'Team B'}`}
-                        </button>
-                      </div>
-                      {(targetA || targetB) && (
-                        <p className="waiting-difficulty-challenge">Your prediction: {teams.find((item) => item.id === (targetA ?? targetB)?.target_team_id)?.team_name} · {((targetA ?? targetB)?.amount ?? 0)} coins · {(targetA ?? targetB)?.status?.toUpperCase()}</p>
-                      )}
-                    </article>
-                  )
-                })}
-              </div>
-
-              {predictionTarget && (
-                <div className="waiting-bet-input">
-                  <label htmlFor="round2-prediction-amount">Coins to risk for the plot</label>
-                  <input id="round2-prediction-amount" type="number" min={1} max={currentBalance} step={1} value={predictionAmount} onChange={(event) => setPredictionAmount(event.target.value)} placeholder={`1–${currentBalance} coins`} disabled={predictionLoading} />
-                  <p>Current balance: {currentBalance} coins · Correct prediction: stake + 5 bonus coins.</p>
-                  <button type="button" className="waiting-submit-bet" onClick={() => void submitRound2Prediction()} disabled={predictionLoading || !predictionAmount || currentBalance <= 0}>
-                    {predictionLoading ? 'LOCKING PREDICTION…' : 'BACK YOUR BAD DECISION'}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-
-          {round2Predictions.length > 0 && (
-            <div className="waiting-bet-confirmation" style={{ marginTop: '16px' }}>
-              <p className="waiting-label">YOUR PREDICTIONS. YOUR CONSEQUENCES.</p>
-              {round2Predictions.map((prediction) => (
-                <p key={prediction.id}>
-                  {teams.find((item) => item.id === prediction.target_team_id)?.team_name ?? 'Team'} · {prediction.amount} coins · {prediction.status.toUpperCase()}{prediction.status === 'won' ? ` · Payout ${prediction.payout} coins` : ''}
+            {myPrediction ? (
+              <div className="waiting-bet-confirmation">
+                <p className="waiting-label">YOUR STAKE</p>
+                <h3>
+                  {teams.find(t => t.id === myPrediction.target_team_id)?.team_name ?? 'Unknown team'}
+                  {' · '}{myPrediction.amount} coins
+                </h3>
+                <p>
+                  {myPrediction.status === 'pending' && 'Waiting for their match to be settled.'}
+                  {myPrediction.status === 'won' && `Won! Payout: ${myPrediction.payout} coins.`}
+                  {myPrediction.status === 'lost' && 'Lost. The coins are gone.'}
                 </p>
-              ))}
-            </div>
-          )}
-          {predictionMessage && <p className="waiting-bet-message" role="status">{predictionMessage}</p>}
-        </section>
+              </div>
+            ) : stakingOpen ? (
+              <>
+                <div className="waiting-difficulty-list">
+                  {teams
+                    .filter(t => t.id !== team.id)
+                    .map(t => {
+                      const isEliminated = t.is_eliminated || t.status === 'eliminated'
+                      const isSelected = stakeTarget === t.id
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`waiting-difficulty${isSelected ? ' is-selected' : ''}`}
+                          disabled={isEliminated || stakeLoading}
+                          onClick={() => { setStakeTarget(t.id); setStakeMessage('') }}
+                        >
+                          <span className="waiting-difficulty-top">
+                            <span>{t.team_name}</span>
+                          </span>
+                          <span className="waiting-difficulty-challenge">
+                            {isEliminated ? 'ELIMINATED' : 'ACTIVE'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                </div>
+
+                {stakeTarget && (
+                  <div className="waiting-bet-input">
+                    <label htmlFor="stake-amount">Coins to stake</label>
+                    <input
+                      id="stake-amount"
+                      type="number"
+                      min={1}
+                      max={currentBalance}
+                      step={1}
+                      value={stakeAmount}
+                      onChange={e => setStakeAmount(e.target.value)}
+                      placeholder={`1–${currentBalance} coins`}
+                      disabled={stakeLoading}
+                    />
+                    <p>Balance: {currentBalance} coins · Correct prediction: stake + 5 bonus coins.</p>
+                    <button
+                      type="button"
+                      className="waiting-submit-bet"
+                      disabled={stakeLoading || !stakeAmount}
+                      onClick={() => void submitStake()}
+                    >
+                      {stakeLoading ? 'LOCKING IN…' : 'LOCK IN MY STAKE'}
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="waiting-message">
+                Staking is closed — the host is setting up matchups.
+              </p>
+            )}
+
+            {stakeMessage && (
+              <p className="waiting-bet-message" role="status">{stakeMessage}</p>
+            )}
+          </section>
+        )}
 
         <Round3TeamPanel
           eventId={team.event_id}

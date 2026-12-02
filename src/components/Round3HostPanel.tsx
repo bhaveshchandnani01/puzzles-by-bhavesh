@@ -30,7 +30,7 @@ type Result = {
   winning_bid: number | null
 }
 
-const blank = () => ({ title: '', effect: '', rules: '', min_bid: '1' })
+const blank = () => ({ title: '', effect: '', rules: '', min_bid: '1', slot: '' })
 
 export default function Round3HostPanel({
   eventId,
@@ -44,7 +44,7 @@ export default function Round3HostPanel({
   const [cards, setCards] = useState<Card[]>([])
   const [bids, setBids] = useState<Bid[]>([])
   const [results, setResults] = useState<Result[]>([])
-  const [drafts, setDrafts] = useState([blank(), blank(), blank(), blank()])
+  const [drafts, setDrafts] = useState([blank(), blank(), blank(), blank(), blank()])
   const [tieChoices, setTieChoices] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -74,7 +74,7 @@ export default function Round3HostPanel({
 
     const allResolved =
       Array.isArray(data) &&
-      data.length === 4 &&
+      data.length === 5 &&
       data.every((c: any) => c.status === 'resolved')
 
     if (allResolved) {
@@ -148,18 +148,24 @@ export default function Round3HostPanel({
           !c.title.trim() ||
           !c.effect.trim() ||
           !Number.isSafeInteger(Number(c.min_bid)) ||
-          Number(c.min_bid) < 1,
+          Number(c.min_bid) < 1 ||
+          !c.slot,
       )
     ) {
       setError(
-        'Enter a title, effect, and positive whole-number minimum bid for all four cards.',
+        'Enter a title, effect, positive minimum bid, and slot (A-E) for all five cards.',
       )
+      return
+    }
+
+    if (new Set(drafts.map(c => c.slot)).size !== 5) {
+      setError('Each card must have a unique slot (A, B, C, D, E).')
       return
     }
 
     if (
       !window.confirm(
-        'Create these four visible Round 3 cards? Card details will be visible to all teams before bidding.',
+        'Create these five visible Round 3 cards? Slot assignments will be locked when bidding opens.',
       )
     ) {
       return
@@ -170,7 +176,7 @@ export default function Round3HostPanel({
     setMessage('')
 
     try {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 5; i++) {
         const c = drafts[i]
 
         const { error: rpcError } = await supabase.rpc(
@@ -188,7 +194,7 @@ export default function Round3HostPanel({
         if (rpcError) throw rpcError
       }
 
-      setMessage('Four cards created.')
+      setMessage('Five cards created.')
       await load()
       await onRefresh()
     } catch (e) {
@@ -279,7 +285,7 @@ export default function Round3HostPanel({
     )
   }
 
-  const allFour = cards.length === 4
+  const allFive = cards.length === 5
   const status = cards[0]?.status
 
   const bidsByCard = (id: string) =>
@@ -343,13 +349,13 @@ export default function Round3HostPanel({
       )}
 
       {eventStatus === 'round3' &&
-        !allFour &&
+        !allFive &&
         status !== 'bidding_open' && (
           <div
             className="host-round-card"
             style={{ display: 'grid', gap: 12 }}
           >
-            <h3>Create four cards</h3>
+            <h3>Create five cards</h3>
 
             {drafts.map((c, i) => (
               <fieldset
@@ -362,6 +368,25 @@ export default function Round3HostPanel({
                 }}
               >
                 <legend>Card {i + 1}</legend>
+
+                <label>
+                  Slot
+                  <select
+                    value={c.slot}
+                    onChange={e =>
+                      setDrafts(old =>
+                        old.map((x, j) =>
+                          j === i ? { ...x, slot: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="">Choose slot</option>
+                    {['A', 'B', 'C', 'D', 'E'].map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
 
                 <label>
                   Title
@@ -434,15 +459,15 @@ export default function Round3HostPanel({
 
             <button
               type="button"
-              disabled={busy || allFour}
+              disabled={busy || allFive}
               onClick={() => void createFourCards()}
             >
-              {busy ? 'WORKING…' : 'CREATE FOUR CARDS'}
+              {busy ? 'WORKING…' : 'CREATE FIVE CARDS'}
             </button>
           </div>
         )}
 
-      {allFour && (
+      {allFive && (
         <div className="host-bets-list">
           {[...cards]
             .sort((a, b) => a.card_number - b.card_number)
@@ -450,7 +475,7 @@ export default function Round3HostPanel({
               <article className="host-bet-card" key={card.id}>
                 <div className="host-bet-details">
                   <h3>
-                    Card {card.card_number}: {card.title}
+                    Slot {['A','B','C','D','E'][card.card_number - 1] ?? card.card_number}: {card.title}
                   </h3>
 
                   <p>{card.effect}</p>
@@ -514,7 +539,7 @@ export default function Round3HostPanel({
             marginTop: 16,
           }}
         >
-          {allFour && status === 'upcoming' && (
+          {allFive && status === 'upcoming' && (
             <button
               type="button"
               disabled={busy}
@@ -522,7 +547,7 @@ export default function Round3HostPanel({
                 void action(
                   'open_round3_auction',
                   { p_event_id: eventId },
-                  'Bidding is open for all four cards.',
+                  'Bidding is open for all five cards.',
                 )
               }
             >
@@ -530,14 +555,14 @@ export default function Round3HostPanel({
             </button>
           )}
 
-          {allFour && status === 'bidding_open' && (
+          {allFive && status === 'bidding_open' && (
             <button
               type="button"
               disabled={busy}
               onClick={() => {
                 if (
                   window.confirm(
-                    'Close bidding for all four cards? Teams will no longer be able to edit bids.',
+                    'Close bidding for all five cards? Teams will no longer be able to edit bids.',
                   )
                 ) {
                   void action(
@@ -552,7 +577,7 @@ export default function Round3HostPanel({
             </button>
           )}
 
-          {allFour && status === 'bidding_closed' && (
+          {allFive && status === 'bidding_closed' && (
             <button
               type="button"
               disabled={busy}
@@ -562,7 +587,7 @@ export default function Round3HostPanel({
             </button>
           )}
 
-          {allFour &&
+          {allFive &&
             status === 'bidding_closed' &&
             bids.length > 0 && (
               <button
@@ -574,7 +599,7 @@ export default function Round3HostPanel({
               </button>
             )}
 
-          {allFour && status === 'resolved' && (
+          {allFive && status === 'resolved' && (
             <button
               type="button"
               disabled={busy}
@@ -605,7 +630,7 @@ export default function Round3HostPanel({
             >
               <div className="host-bet-details">
                 <h3>
-                  Card {r.card_number}: {r.title}
+                  Slot {['A','B','C','D','E'][r.card_number - 1] ?? r.card_number}: {r.title}
                 </h3>
 
                 <p>{r.effect}</p>

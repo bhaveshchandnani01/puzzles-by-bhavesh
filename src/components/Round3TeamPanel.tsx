@@ -21,6 +21,8 @@ type Result = {
   winning_bid: number | null
 }
 
+const SLOT_LABELS = ['A', 'B', 'C', 'D', 'E']
+
 export default function Round3TeamPanel({
   eventId,
   balance,
@@ -218,13 +220,14 @@ export default function Round3TeamPanel({
             >
               <span className="waiting-difficulty-top">
                 <span>
-                  Card {card.card_number}: {card.title}
+                  Slot {SLOT_LABELS[(card.card_number - 1)] ?? card.card_number}
+                  {card.title ? `: ${card.title}` : ''}
                 </span>
                 <strong>Min {card.min_bid}</strong>
               </span>
 
               <p className="waiting-difficulty-challenge">
-                {card.effect}
+                {card.effect ?? 'Card details are hidden until the auction is resolved.'}
               </p>
 
               {card.rules && (
@@ -315,7 +318,7 @@ export default function Round3TeamPanel({
             {results.map((r, i) => (
               <p key={`${r.card_number}-${i}`}>
                 <strong>
-                  Card {r.card_number}: {r.title}
+                  Slot {SLOT_LABELS[(r.card_number - 1)] ?? r.card_number}{r.title ? `: ${r.title}` : ''}
                 </strong>{' '}
                 —{' '}
                 {r.winner_team_name

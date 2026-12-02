@@ -1143,6 +1143,40 @@ export default function HostDashboard() {
 
       {event.status === 'round2' && (
         <>
+          {event.round2_staking_open ? (
+            <section className="host-section">
+              <h2>ROUND 02 · STAKING</h2>
+              <p>Staking is open. Teams are backing their picks.</p>
+              <button
+                type="button"
+                disabled={round2Loading}
+                onClick={async () => {
+                  if (!window.confirm('Close staking and start matchups? Teams will no longer be able to back a team.')) return
+                  setRound2Loading(true)
+                  setErrorMessage('')
+                  setSuccessMessage('')
+                  try {
+                    const { error } = await supabase.rpc('close_round2_staking', { p_event_id: event.id })
+                    if (error) throw error
+                    setSuccessMessage('Staking closed. Create matchups below.')
+                    await loadDashboard()
+                  } catch (err) {
+                    setErrorMessage(err instanceof Error ? err.message : 'Could not close staking.')
+                  } finally {
+                    setRound2Loading(false)
+                  }
+                }}
+                className="host-start-button"
+              >
+                {round2Loading ? 'CLOSING…' : 'START MATCHUPS'}
+              </button>
+            </section>
+          ) : (
+            <section className="host-section">
+              <h2>ROUND 02 · STAKING CLOSED</h2>
+              <p>Staking is closed. Create matchups and declare winners below.</p>
+            </section>
+          )}
           <section className="host-section">
             <h2>ROUND 02 · CREATE A MATCHUP</h2>
             <p>Choose two active teams. Someone’s confidence is about to become a cautionary tale.</p>
@@ -1303,6 +1337,48 @@ export default function HostDashboard() {
             }}
           >
             {adminBusy ? 'RESETTING…' : 'RESET ALL REGISTRATIONS'}
+          </button>
+        </div>
+
+        <div className="host-round-card" style={{ display: 'grid', gap: '12px', marginBottom: '18px' }}>
+          <h3>Reset All Rounds (Dev)</h3>
+          <p>
+            Clears all bets, matches, predictions, and auction cards. Restores every team's balance to starting coins and un-eliminates everyone. Event goes back to Round 1. Teams stay registered.
+          </p>
+          <button
+            type="button"
+            disabled={adminBusy}
+            onClick={async () => {
+              if (!event || adminBusy) return
+              if (!window.confirm(
+                'Reset ALL rounds?\n\nThis clears all bets, matches, predictions, and auction cards.\nTeams stay registered. Everyone gets their starting coins back.'
+              )) return
+              setAdminBusy(true)
+              setErrorMessage('')
+              setSuccessMessage('')
+              try {
+                const { error } = await supabase.rpc('dev_reset_all_rounds', { p_event_id: event.id })
+                if (error) throw error
+                setSuccessMessage('All rounds reset. Back to Round 1.')
+                await loadDashboard()
+              } catch (err) {
+                setErrorMessage(err instanceof Error ? err.message : 'Reset failed.')
+              } finally {
+                setAdminBusy(false)
+              }
+            }}
+            style={{
+              backgroundColor: '#7c3aed',
+              color: '#ffffff',
+              border: 'none',
+              padding: '12px 18px',
+              borderRadius: '8px',
+              fontWeight: 700,
+              cursor: adminBusy ? 'not-allowed' : 'pointer',
+              opacity: adminBusy ? 0.6 : 1,
+            }}
+          >
+            {adminBusy ? 'RESETTING…' : 'RESET ALL ROUNDS'}
           </button>
         </div>
 

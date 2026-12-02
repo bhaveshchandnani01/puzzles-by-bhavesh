@@ -26,6 +26,7 @@ export interface Event {
   status: EventStatus
   starting_coins: number
   round2_survival_bonus: number
+  round2_staking_open: boolean
   join_code: string
   registration_open: boolean
   created_at: string
