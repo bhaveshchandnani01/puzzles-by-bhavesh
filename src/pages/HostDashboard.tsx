@@ -8,7 +8,6 @@ type CardDraft = { title: string; effect: string; rules: string; min_bid: string
 type ManagedCard = { id: string; card_number: number; title: string; effect: string; rules: string | null; min_bid: number; status: string; slot: string }
 
 const blankDraft = (): CardDraft => ({ title: '', effect: '', rules: '', min_bid: '1', slot: '' })
-const SLOTS = ['A', 'B', 'C', 'D', 'E']
 
 function CardManager({ eventId }: { eventId: string }) {
   const [cards, setCards] = useState<ManagedCard[]>([])
