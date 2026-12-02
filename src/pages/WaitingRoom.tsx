@@ -60,7 +60,7 @@ const difficulties = [
 type Difficulty = (typeof difficulties)[number]['key']
 
 export function WaitingRoom() {
-  const { team } = useAuth()
+  const { team, signOut } = useAuth()
 
   const [teams, setTeams] = useState<Team[]>([])
   const [round, setRound] = useState<GameRound | null>(null)
@@ -701,7 +701,13 @@ export function WaitingRoom() {
 
         <footer className="waiting-footer">
           <span>THINK FAST. BLUFF FASTER.</span>
-          <span>THE HOST HAS THE POWER. BE NICE TO THEM.</span>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            style={{ background: 'none', border: '1px solid #653333', borderRadius: '8px', color: '#f0a0a0', fontSize: '9px', fontWeight: 700, letterSpacing: '0.12em', padding: '6px 10px', cursor: 'pointer' }}
+          >
+            SIGN OUT
+          </button>
         </footer>
       </div>
     </main>

@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import type { Event, Team } from '../types';
 import Round3HostPanel from '../components/Round3HostPanel';
 
+
 type GameRound = {
   id: string;
   event_id: string;
@@ -54,7 +55,7 @@ type Round2Prediction = {
 };
 
 export default function HostDashboard() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
 
   const [event, setEvent] = useState<Event | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -309,7 +310,7 @@ export default function HostDashboard() {
 
     try {
       // 1. Try start_round1 RPC if exists in DB
-      const { error: rpcError } = await supabase.rpc('start_round1', {
+      const { error: rpcError } = await supabase.rpc('start_puzzles_game', {
         p_event_id: event.id,
       });
 
@@ -489,11 +490,10 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.from('round2_matches').insert({
-        event_id: event.id,
-        team_a_id: teamA,
-        team_b_id: teamB,
-        status: 'pending',
+      const { error } = await supabase.rpc('create_round2_match', {
+        p_event_id: event.id,
+        p_team_a_id: teamA,
+        p_team_b_id: teamB,
       });
 
       if (error) throw error;
@@ -564,7 +564,7 @@ export default function HostDashboard() {
 
     try {
       // 1. Try RPC first
-      const { error: rpcError } = await supabase.rpc('host_adjust_team_coins', {
+      const { error: rpcError } = await supabase.rpc('admin_adjust_team_coins', {
         p_event_id: event.id,
         p_team_id: adminTeamId,
         p_mode: adminCoinMode,
@@ -613,14 +613,17 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.rpc('host_create_team_login', {
-        p_event_id: event.id,
-        p_team_name: newTeamName.trim(),
-        p_phone: newTeamPhone.trim(),
-        p_password: newTeamPassword,
+      const { data, error } = await supabase.functions.invoke('puzzles-auth', {
+        body: {
+          action: 'register',
+          teamName: newTeamName.trim(),
+          phone: newTeamPhone.trim(),
+          password: newTeamPassword,
+        },
       });
 
       if (error) throw error;
+      if (data?.error) throw new Error(data.error);
 
       setNewTeamName('');
       setNewTeamPhone('');
@@ -643,10 +646,10 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.rpc('host_rename_team', {
+      const { error } = await supabase.rpc('admin_edit_team', {
         p_event_id: event.id,
         p_team_id: editTeamId,
-        p_new_name: editTeamName.trim(),
+        p_team_name: editTeamName.trim(),
       });
 
       if (error) {
@@ -677,9 +680,11 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.rpc('host_restore_team', {
+      const { error } = await supabase.rpc('admin_edit_team', {
         p_event_id: event.id,
         p_team_id: team.id,
+        p_team_name: team.team_name,
+        p_restore: true,
       });
 
       if (error) {
@@ -712,7 +717,7 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.rpc('host_remove_team', {
+      const { error } = await supabase.rpc('admin_remove_team', {
         p_event_id: event.id,
         p_team_id: team.id,
       });
@@ -747,8 +752,7 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.rpc('host_undo_round2_match', {
-        p_event_id: event.id,
+      const { error } = await supabase.rpc('admin_undo_round2_match', {
         p_match_id: match.id,
       });
 
@@ -821,9 +825,9 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      const { error } = await supabase.rpc('host_reset_round', {
+      const rpcName = roundNumber === 1 ? 'admin_reset_round1' : 'admin_reset_round2';
+      const { error } = await supabase.rpc(rpcName, {
         p_event_id: event.id,
-        p_round_number: roundNumber,
       });
 
       if (error) {
@@ -892,7 +896,16 @@ export default function HostDashboard() {
           <h1>PUZZLES <span>2026</span></h1>
           <p>God mode. Use responsibly.</p>
         </div>
-        <button type="button" onClick={() => void loadDashboard()}>REFRESH CHAOS</button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" onClick={() => void loadDashboard()}>REFRESH CHAOS</button>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            style={{ borderColor: '#713a35', color: '#f0a0a0' }}
+          >
+            SIGN OUT
+          </button>
+        </div>
       </header>
 
       {errorMessage && (
