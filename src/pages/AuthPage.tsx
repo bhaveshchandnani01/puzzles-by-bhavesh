@@ -283,22 +283,20 @@ export function AuthPage() {
             <button
               type="button"
               onClick={() => changeMode('register')}
-              className={`rounded-lg px-3 py-3 text-sm font-bold transition-colors ${
-                mode === 'register'
-                  ? 'bg-[#d4af37] text-[#101010]'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
+              className="rounded-lg px-3 py-3 text-sm font-bold transition-colors"
+              style={mode === 'register'
+                ? { background: '#d4af37', color: '#101010' }
+                : { background: 'transparent', color: '#a1a1aa' }}
             >
               Create team
             </button>
             <button
               type="button"
               onClick={() => changeMode('login')}
-              className={`rounded-lg px-3 py-3 text-sm font-bold transition-colors ${
-                mode === 'login'
-                  ? 'bg-[#d4af37] text-[#101010]'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
+              className="rounded-lg px-3 py-3 text-sm font-bold transition-colors"
+              style={mode === 'login'
+                ? { background: '#d4af37', color: '#101010' }
+                : { background: 'transparent', color: '#a1a1aa' }}
             >
               Log in
             </button>
@@ -318,22 +316,20 @@ export function AuthPage() {
               <button
                 type="button"
                 onClick={() => changeLoginType('team')}
-                className={`rounded-xl border px-3 py-3 text-sm font-bold transition-colors ${
-                  loginType === 'team'
-                    ? 'border-[#a98c43] bg-[#25231d] text-[#e6cf8a]'
-                    : 'border-[#393939] bg-[#111111] text-zinc-400 hover:text-white'
-                }`}
+                className="rounded-xl border px-3 py-3 text-sm font-bold transition-colors"
+                style={loginType === 'team'
+                  ? { borderColor: '#a98c43', background: '#25231d', color: '#e6cf8a' }
+                  : { borderColor: '#393939', background: '#111111', color: '#a1a1aa' }}
               >
                 Team login
               </button>
               <button
                 type="button"
                 onClick={() => changeLoginType('host')}
-                className={`rounded-xl border px-3 py-3 text-sm font-bold transition-colors ${
-                  loginType === 'host'
-                    ? 'border-[#a98c43] bg-[#25231d] text-[#e6cf8a]'
-                    : 'border-[#393939] bg-[#111111] text-zinc-400 hover:text-white'
-                }`}
+                className="rounded-xl border px-3 py-3 text-sm font-bold transition-colors"
+                style={loginType === 'host'
+                  ? { borderColor: '#a98c43', background: '#25231d', color: '#e6cf8a' }
+                  : { borderColor: '#393939', background: '#111111', color: '#a1a1aa' }}
               >
                 Host login
               </button>
