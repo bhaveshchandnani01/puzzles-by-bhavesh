@@ -32,25 +32,45 @@ function CardManager({ eventId }: { eventId: string }) {
 
   useEffect(() => { void load() }, [load])
 
-  async function saveCard(i: number) {
-    const d = drafts[i]
-    if (!d.title.trim() || !d.effect.trim() || !d.slot) { setErr('Title, effect, and slot are required.'); return }
-    const minBid = Number(d.min_bid)
-    if (!Number.isInteger(minBid) || minBid < 1) { setErr('Minimum bid must be a positive whole number.'); return }
+  async function saveAllCards() {
+    const remaining = drafts.slice(cards.length)
+    const filled = remaining.filter(d => d.title.trim() || d.effect.trim())
+    if (filled.length === 0) { setErr('No cards to save.'); return }
+    
+    // Validate all filled cards
+    for (let i = 0; i < filled.length; i++) {
+      const d = filled[i]
+      if (!d.title.trim() || !d.effect.trim()) {
+        setErr(`Card ${cards.length + i + 1}: Title and effect are required.`)
+        return
+      }
+      const minBid = Number(d.min_bid)
+      if (!Number.isInteger(minBid) || minBid < 1) {
+        setErr(`Card ${cards.length + i + 1}: Minimum bid must be a positive whole number.`)
+        return
+      }
+    }
+
     setBusy(true); setErr(''); setMsg('')
     try {
-      const { error } = await supabase.rpc('create_round3_card', {
-        p_event_id: eventId,
-        p_card_number: i + 1,
-        p_title: d.title.trim(),
-        p_effect: d.effect.trim(),
-        p_rules: d.rules.trim() || null,
-        p_min_bid: minBid,
-      })
-      if (error) throw error
-      setMsg(`Card ${i + 1} saved.`)
+      // Save all filled cards
+      for (let offset = 0; offset < filled.length; offset++) {
+        const i = cards.length + offset
+        const d = drafts[i]
+        const minBid = Number(d.min_bid)
+        const { error } = await supabase.rpc('create_round3_card', {
+          p_event_id: eventId,
+          p_card_number: i + 1,
+          p_title: d.title.trim(),
+          p_effect: d.effect.trim(),
+          p_rules: d.rules.trim() || null,
+          p_min_bid: minBid,
+        })
+        if (error) throw error
+      }
+      setMsg(`${filled.length} card(s) saved.`)
       await load()
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to save card.') }
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to save cards.') }
     finally { setBusy(false) }
   }
 
@@ -150,10 +170,23 @@ function CardManager({ eventId }: { eventId: string }) {
                 <label>Effect<textarea value={d.effect} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, effect: e.target.value } : x))} /></label>
                 <label>Rules (optional)<textarea value={d.rules} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, rules: e.target.value } : x))} /></label>
                 <label>Minimum bid<input type="number" min="1" value={d.min_bid} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, min_bid: e.target.value } : x))} /></label>
-                <button type="button" disabled={busy} onClick={() => void saveCard(i)}>SAVE CARD {i + 1}</button>
               </fieldset>
             )
           })}
+          <button 
+            type="button" 
+            disabled={busy} 
+            onClick={() => void saveAllCards()}
+            style={{ 
+              backgroundColor: '#d4af37', 
+              color: '#1a1d24', 
+              fontWeight: 700,
+              padding: '12px 24px',
+              fontSize: '16px'
+            }}
+          >
+            {busy ? 'SAVING…' : 'SAVE ALL CARDS'}
+          </button>
         </div>
       )}
 
