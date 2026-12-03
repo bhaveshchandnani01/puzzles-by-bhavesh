@@ -1357,7 +1357,13 @@ export default function HostDashboard() {
         <section className="host-section">
           <h2>ROUND 01 · SETTLE THE BETS</h2>
           <p>Mark each team’s bet as won or lost. Check the details before confirming.</p>
-          {!pendingBets.length && <p>No pending bets. Either everyone is settled or nobody has bet yet.</p>}
+          {!pendingBets.length && (
+            <p>
+              {bets.length === 0
+                ? 'No bets placed yet. Teams wager from their waiting room.'
+                : 'All caught up — every Round 1 bet is settled.'}
+            </p>
+          )}
           <div className="host-bets-list">
             {pendingBets.map((bet) => (
               <article className="host-bet-card" key={bet.id}>
@@ -1528,6 +1534,13 @@ export default function HostDashboard() {
 
       <section className="host-section">
         <h2>TEAMS &amp; COIN BALANCES</h2>
+        {!teams.length && (
+          <p>
+            No teams registered yet. Share the join code{' '}
+            <strong>{event.join_code ?? '—'}</strong> with your teams, or create
+            logins for them under Emergency Powers below.
+          </p>
+        )}
         <div className="host-teams-list">
           {teams.map((team) => (
             <article className="host-team-card" key={team.id}>
@@ -1543,7 +1556,11 @@ export default function HostDashboard() {
 
       <section className="host-section">
         <h2>ROUND 1 · SETTLED BETS</h2>
-        {!settledBets.length && <p>No Round 1 bets settled yet.</p>}
+        {bets.length === 0 ? (
+          <p>No Round 1 bets yet. Teams place them once Round 1 is running.</p>
+        ) : !settledBets.length ? (
+          <p>Bets are in, but none are settled yet. Settle them in the Round 01 section above.</p>
+        ) : null}
         <div className="host-bets-list">
           {settledBets.map((bet) => {
             const team = teams.find((item) => item.id === bet.team_id);

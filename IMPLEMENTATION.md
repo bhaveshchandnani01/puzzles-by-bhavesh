@@ -113,8 +113,10 @@
 - [x] **2M** Reveal: all teams see who won and what they won after resolution
 
 ### Misc - Remaining
-- [ ] **3C** HostDashboard better empty states
-- [ ] **3D** index.css duplicate block cleanup
+- [x] **3C** HostDashboard better empty states (teams list, settled bets, pending bets)
+- [x] **3D** index.css duplicate block cleanup (736 → ~420 lines, one copy of each block)
+
+### Misc - Remaining
 - [ ] Manual: enable leaked password protection (Supabase dashboard → Authentication)
 - [ ] Full test checklist run (see below)
 
