@@ -34,42 +34,50 @@ function CardManager({ eventId }: { eventId: string }) {
   useEffect(() => { void load() }, [load])
 
   async function saveAllCards() {
-    const remaining = drafts.slice(cards.length)
-    const filled = remaining.filter(d => d.title.trim() || d.effect.trim())
+    // Card numbers that no existing card uses (1-5).
+    const freeNumbers = [1, 2, 3, 4, 5].filter(
+      n => !cards.some(c => c.card_number === n),
+    )
+    // Drafts are rendered one per free number.
+    const usable = drafts.slice(0, freeNumbers.length)
+    const filled = usable.filter(d => d.title.trim() || d.effect.trim())
     if (filled.length === 0) { setErr('No cards to save.'); return }
-    
-    // Validate all filled cards
-    for (let i = 0; i < filled.length; i++) {
-      const d = filled[i]
+    if (filled.length > freeNumbers.length) { setErr('All five slots are full.'); return }
+
+    for (let i = 0; i < usable.length; i++) {
+      const d = usable[i]
+      if (!d.title.trim() && !d.effect.trim()) continue // empty draft, skipped
       if (!d.title.trim() || !d.effect.trim()) {
-        setErr(`Card ${cards.length + i + 1}: Title and effect are required.`)
+        setErr(`Card ${freeNumbers[i]}: Title and effect are required.`)
         return
       }
       const minBid = Number(d.min_bid)
       if (!Number.isInteger(minBid) || minBid < 1) {
-        setErr(`Card ${cards.length + i + 1}: Minimum bid must be a positive whole number.`)
+        setErr(`Card ${freeNumbers[i]}: Minimum bid must be a positive whole number.`)
         return
       }
     }
 
     setBusy(true); setErr(''); setMsg('')
     try {
-      // Save all filled cards
-      for (let offset = 0; offset < filled.length; offset++) {
-        const i = cards.length + offset
-        const d = drafts[i]
+      let free = 0
+      for (let i = 0; i < usable.length; i++) {
+        const d = usable[i]
+        if (!d.title.trim() || !d.effect.trim()) continue // empty draft, skipped
         const minBid = Number(d.min_bid)
         const { error } = await supabase.rpc('create_round3_card', {
           p_event_id: eventId,
-          p_card_number: i + 1,
+          p_card_number: freeNumbers[free],
           p_title: d.title.trim(),
           p_effect: d.effect.trim(),
           p_rules: d.rules.trim() || null,
           p_min_bid: minBid,
         })
+        free += 1
         if (error) throw error
       }
       setMsg(`${filled.length} card(s) saved.`)
+      setDrafts([blankDraft(), blankDraft(), blankDraft(), blankDraft(), blankDraft()])
       await load()
     } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to save cards.') }
     finally { setBusy(false) }
@@ -188,37 +196,42 @@ function CardManager({ eventId }: { eventId: string }) {
       )}
 
       {/* Create remaining cards */}
-      {!biddingLocked && cards.length < 5 && (
-        <div style={{ display: 'grid', gap: 12 }}>
-          <p className="host-eyebrow">{cards.length}/5 CARDS CREATED</p>
-          {drafts.slice(cards.length).map((d, offset) => {
-            const i = cards.length + offset
-            return (
-              <fieldset key={i} style={{ display: 'grid', gap: 8, border: '1px solid #30343b', borderRadius: 12, padding: 16 }}>
-                <legend style={{ color: '#d4af37', fontWeight: 700 }}>Card {i + 1}</legend>
-                <label>Title<input value={d.title} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} /></label>
-                <label>Effect<textarea value={d.effect} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, effect: e.target.value } : x))} /></label>
-                <label>Rules (optional)<textarea value={d.rules} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, rules: e.target.value } : x))} /></label>
-                <label>Minimum bid<input type="number" min="1" value={d.min_bid} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, min_bid: e.target.value } : x))} /></label>
-              </fieldset>
-            )
-          })}
-          <button 
-            type="button" 
-            disabled={busy} 
-            onClick={() => void saveAllCards()}
-            style={{ 
-              backgroundColor: '#d4af37', 
-              color: '#1a1d24', 
-              fontWeight: 700,
-              padding: '12px 24px',
-              fontSize: '16px'
-            }}
-          >
-            {busy ? 'SAVING…' : 'SAVE ALL CARDS'}
-          </button>
-        </div>
-      )}
+      {!biddingLocked && cards.length < 5 && (() => {
+        const freeNumbers = [1, 2, 3, 4, 5].filter(
+          n => !cards.some(c => c.card_number === n),
+        )
+        return (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <p className="host-eyebrow">{cards.length}/5 CARDS CREATED</p>
+            {freeNumbers.map((num, i) => {
+              const d = drafts[i] ?? blankDraft()
+              return (
+                <fieldset key={num} style={{ display: 'grid', gap: 8, border: '1px solid #30343b', borderRadius: 12, padding: 16 }}>
+                  <legend style={{ color: '#d4af37', fontWeight: 700 }}>Card {num}</legend>
+                  <label>Title<input value={d.title} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} /></label>
+                  <label>Effect<textarea value={d.effect} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, effect: e.target.value } : x))} /></label>
+                  <label>Rules (optional)<textarea value={d.rules} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, rules: e.target.value } : x))} /></label>
+                  <label>Minimum bid<input type="number" min="1" value={d.min_bid} onChange={e => setDrafts(old => old.map((x, j) => j === i ? { ...x, min_bid: e.target.value } : x))} /></label>
+                </fieldset>
+              )
+            })}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void saveAllCards()}
+              style={{
+                backgroundColor: '#d4af37',
+                color: '#1a1d24',
+                fontWeight: 700,
+                padding: '12px 24px',
+                fontSize: '16px'
+              }}
+            >
+              {busy ? 'SAVING…' : 'SAVE ALL CARDS'}
+            </button>
+          </div>
+        )
+      })()}
 
       {cards.length === 5 && !biddingLocked && (
         <p style={{ color: '#86efac', fontWeight: 700, marginTop: 8 }}>✓ All 5 cards ready for Round 3.</p>
@@ -1333,7 +1346,7 @@ export default function HostDashboard() {
           <article className="host-round-card">
             <span className="host-round-number">03</span>
             <h3>THE BLIND AUCTION</h3>
-            <p>Four power-ups. One wallet. Absolutely no financial literacy.</p>
+            <p>Five power-ups. One wallet. Absolutely no financial literacy.</p>
             <strong>{event.status === 'round3' ? 'CURRENT ROUND' : 'ROUND 3'}</strong>
           </article>
           <article className="host-round-card host-round4-card">
