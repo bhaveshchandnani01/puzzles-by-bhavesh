@@ -4,18 +4,22 @@ import { supabase } from '../lib/supabase'
 type Card = {
   id: string
   card_number: number
-  title: string
-  effect: string
+  slot_position: number
+  title: string | null
+  effect: string | null
   rules: string | null
   min_bid: number
   status: 'upcoming' | 'bidding_open' | 'bidding_closed' | 'resolved'
   own_bid: number | null
+  current_highest_bid: number | null
+  bid_count: number
 }
 
 type Result = {
   card_number: number
-  title: string
-  effect: string
+  slot_position: number
+  title: string | null
+  effect: string | null
   rules: string | null
   winner_team_name: string | null
   winning_bid: number | null
@@ -26,19 +30,17 @@ const SLOT_LABELS = ['A', 'B', 'C', 'D', 'E']
 export default function Round3TeamPanel({
   eventId,
   balance,
-  eliminated,
   onRefresh,
 }: {
   eventId: string
   balance: number
-  eliminated: boolean
   onRefresh: () => Promise<unknown>
 }) {
   const [eventStatus, setEventStatus] = useState('')
   const [cards, setCards] = useState<Card[]>([])
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [results, setResults] = useState<Result[]>([])
-  const [busyCard, setBusyCard] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -77,32 +79,25 @@ export default function Round3TeamPanel({
 
     setAmounts(old => {
       const next = { ...old }
-
       for (const card of list) {
         if (next[card.id] === undefined) {
-          next[card.id] =
-            card.own_bid == null ? '' : String(card.own_bid)
+          next[card.id] = card.own_bid == null ? '' : String(card.own_bid)
         }
       }
-
       return next
     })
 
     if (
-      list.length === 4 &&
+      list.length === 5 &&
       list.every(card => card.status === 'resolved')
     ) {
       const { data: resultData, error: resultError } =
-        await supabase.rpc('get_round3_results', {
-          p_event_id: eventId,
-        })
+        await supabase.rpc('get_round3_results', { p_event_id: eventId })
 
       if (resultError) {
         setError(resultError.message)
       } else {
-        setResults(
-          (Array.isArray(resultData) ? resultData : []) as Result[],
-        )
+        setResults((Array.isArray(resultData) ? resultData : []) as Result[])
       }
     } else {
       setResults([])
@@ -112,70 +107,77 @@ export default function Round3TeamPanel({
   }, [eventId])
 
   useEffect(() => {
-  void load()
-
-  const interval = window.setInterval(() => {
     void load()
-  }, 3000)
 
-  return () => window.clearInterval(interval)
-}, [load])
+    const interval = window.setInterval(() => {
+      void load()
+    }, 3000)
 
-  async function submit(card: Card) {
-    if (busyCard || eliminated || card.status !== 'bidding_open') {
+    return () => window.clearInterval(interval)
+  }, [load])
+
+  const biddingOpen = cards.some(card => card.status === 'bidding_open')
+
+  const enteredTotal = cards.reduce(
+    (sum, card) => sum + (Number(amounts[card.id]) || 0),
+    0,
+  )
+
+  async function submitAll() {
+    if (busy || !biddingOpen) return
+
+    const bids = cards
+      .filter(card => amounts[card.id]?.trim() !== '')
+      .map(card => ({
+        card_id: card.id,
+        amount: Number(amounts[card.id]),
+      }))
+
+    if (bids.length === 0) {
+      setError('Enter at least one bid before submitting.')
       return
     }
 
-    const amount = Number(amounts[card.id])
+    for (const bid of bids) {
+      const card = cards.find(c => c.id === bid.card_id)
+      if (!card) continue
+      if (!Number.isSafeInteger(bid.amount) || bid.amount < card.min_bid) {
+        setError(
+          `Slot ${SLOT_LABELS[card.slot_position - 1]}: enter a whole-number bid of at least ${card.min_bid}.`,
+        )
+        return
+      }
+    }
 
-    if (!Number.isSafeInteger(amount) || amount < card.min_bid) {
+    if (enteredTotal > balance) {
       setError(
-        `Card ${card.card_number}: enter a whole-number bid of at least ${card.min_bid}.`,
+        `Your combined bids (${enteredTotal}) cannot exceed your ${balance}-coin balance.`,
       )
       return
     }
 
-    const currentTotal = cards.reduce(
-      (sum, c) =>
-        sum + (c.id === card.id ? 0 : (c.own_bid ?? 0)),
-      0,
-    )
-
-    if (currentTotal + amount > balance) {
-      setError(
-        `Your combined bids cannot exceed your current ${balance}-coin balance.`,
-      )
-      return
-    }
-
-    setBusyCard(card.id)
+    setBusy(true)
     setError('')
     setMessage('')
 
     try {
-      const { error: rpcError } = await supabase.rpc(
-        'submit_round3_bid',
-        {
-          p_event_id: eventId,
-          p_card_id: card.id,
-          p_amount: amount,
-        },
-      )
+      const { error: rpcError } = await supabase.rpc('submit_round3_bids', {
+        p_event_id: eventId,
+        p_bids: bids,
+      })
 
       if (rpcError) throw rpcError
 
       setMessage(
-        `Your bid for Card ${card.card_number} is saved. You can edit it while bidding remains open.`,
+        'All bids saved. You can edit and resubmit while bidding remains open.',
       )
 
       await load()
       await onRefresh()
     } catch (e) {
-      setError(
-        e instanceof Error ? e.message : 'Could not submit bid.',
-      )
+      setError(e instanceof Error ? e.message : 'Could not submit bids.')
     } finally {
-      setBusyCard(null)
+      setBusy(false)
     }
   }
 
@@ -188,14 +190,15 @@ export default function Round3TeamPanel({
       <h2>The Blind Card Auction</h2>
 
       <p className="waiting-description">
-        All four cards and their effects are visible now. Your bids
-        are private. You can bid on multiple cards and edit each bid
-        until the host closes bidding. Only winning bids are deducted.
+        Five cards sit in slots A-E. Their effects stay hidden until the
+        auction is resolved. Enter a bid on any slot, then submit all bids
+        at once. You can edit and resubmit until the host closes bidding.
+        Only winning bids are deducted.
       </p>
 
       <p className="waiting-subtext">
-        Available balance: {balance} coins · Combined bids are
-        limited to your balance.
+        Available balance: {balance} coins · Bids entered: {enteredTotal} ·
+        Remaining if submitted: {Math.max(balance - enteredTotal, 0)}
       </p>
 
       {error && (
@@ -212,16 +215,12 @@ export default function Round3TeamPanel({
 
       <div className="waiting-difficulty-list">
         {[...cards]
-          .sort((a, b) => a.card_number - b.card_number)
+          .sort((a, b) => a.slot_position - b.slot_position)
           .map(card => (
-            <article
-              className="waiting-difficulty"
-              key={card.id}
-            >
+            <article className="waiting-difficulty" key={card.id}>
               <span className="waiting-difficulty-top">
                 <span>
-                  Slot {SLOT_LABELS[(card.card_number - 1)] ?? card.card_number}
-                  {card.title ? `: ${card.title}` : ''}
+                  Slot {SLOT_LABELS[card.slot_position - 1] ?? card.slot_position}
                 </span>
                 <strong>Min {card.min_bid}</strong>
               </span>
@@ -230,17 +229,20 @@ export default function Round3TeamPanel({
                 {card.effect ?? 'Card details are hidden until the auction is resolved.'}
               </p>
 
-              {card.rules && (
+              <p className="waiting-subtext">
+                Status: {card.status.replace('_', ' ').toUpperCase()}
+                {card.status === 'bidding_open' && card.current_highest_bid != null && (
+                  <> · Highest bid so far: {card.current_highest_bid} · Bids: {card.bid_count}</>
+                )}
+              </p>
+
+              {card.own_bid != null && (
                 <p className="waiting-subtext">
-                  Rules: {card.rules}
+                  Your current bid: {card.own_bid} coins. Competitors cannot see it.
                 </p>
               )}
 
-              <p className="waiting-subtext">
-                Status: {card.status.replace('_', ' ').toUpperCase()}
-              </p>
-
-              {card.status === 'bidding_open' && !eliminated && (
+              {card.status === 'bidding_open' && (
                 <div className="waiting-bet-input">
                   <label htmlFor={`round3-bid-${card.id}`}>
                     Your bid (coins)
@@ -260,71 +262,49 @@ export default function Round3TeamPanel({
                       }))
                     }
                     placeholder={`Minimum ${card.min_bid}`}
-                    disabled={busyCard !== null}
+                    disabled={busy}
                   />
-
-                  <button
-                    type="button"
-                    className="waiting-submit-bet"
-                    disabled={
-                      busyCard !== null || !amounts[card.id]
-                    }
-                    onClick={() => void submit(card)}
-                  >
-                    {busyCard === card.id
-                      ? 'SAVING…'
-                      : card.own_bid == null
-                        ? 'SUBMIT BID'
-                        : 'UPDATE BID'}
-                  </button>
-
-                  {card.own_bid != null && (
-                    <p className="waiting-subtext">
-                      Your current bid: {card.own_bid} coins.
-                      Competitors cannot see it.
-                    </p>
-                  )}
                 </div>
               )}
-
-              {card.status === 'bidding_open' && eliminated && (
-                <p>Eliminated teams cannot bid.</p>
-              )}
-
-              {card.status !== 'bidding_open' &&
-                card.own_bid != null && (
-                  <p className="waiting-subtext">
-                    Your submitted bid: {card.own_bid} coins
-                  </p>
-                )}
             </article>
           ))}
       </div>
 
       {cards.length === 0 && (
         <p className="waiting-message">
-          The host has not created the four auction cards yet.
+          The host has not created the five auction cards yet.
         </p>
+      )}
+
+      {biddingOpen && (
+        <button
+          type="button"
+          className="waiting-submit-bet"
+          disabled={busy}
+          onClick={() => void submitAll()}
+        >
+          {busy ? 'SUBMITTING…' : 'SUBMIT ALL BIDS'}
+        </button>
       )}
 
       {cards.length > 0 &&
         cards.every(card => card.status === 'resolved') &&
         results.length > 0 && (
           <div className="waiting-bet-confirmation">
-            <p className="waiting-label">
-              AUCTION RESULTS REVEALED
-            </p>
+            <p className="waiting-label">AUCTION RESULTS REVEALED</p>
 
             {results.map((r, i) => (
-              <p key={`${r.card_number}-${i}`}>
+              <p key={`${r.slot_position}-${i}`}>
                 <strong>
-                  Slot {SLOT_LABELS[(r.card_number - 1)] ?? r.card_number}{r.title ? `: ${r.title}` : ''}
+                  Slot {SLOT_LABELS[r.slot_position - 1] ?? r.slot_position}
+                  {r.title ? `: ${r.title}` : ''}
                 </strong>{' '}
                 —{' '}
                 {r.winner_team_name
                   ? `${r.winner_team_name} won for ${r.winning_bid} coins`
                   : 'No bids; no winner'}
                 .
+                {r.effect ? ` Effect: ${r.effect}` : ''}
               </p>
             ))}
           </div>

@@ -5,9 +5,10 @@ import type { Event, Team } from '../types';
 import Round3HostPanel from '../components/Round3HostPanel';
 
 type CardDraft = { title: string; effect: string; rules: string; min_bid: string; slot: string }
-type ManagedCard = { id: string; card_number: number; title: string; effect: string; rules: string | null; min_bid: number; status: string; slot: string }
+type ManagedCard = { id: string; card_number: number; title: string; effect: string; rules: string | null; min_bid: number; status: string; slot_position: number }
 
 const blankDraft = (): CardDraft => ({ title: '', effect: '', rules: '', min_bid: '1', slot: '' })
+const SLOT_LETTERS = ['A', 'B', 'C', 'D', 'E']
 
 function CardManager({ eventId }: { eventId: string }) {
   const [cards, setCards] = useState<ManagedCard[]>([])
@@ -23,9 +24,9 @@ function CardManager({ eventId }: { eventId: string }) {
   const load = useCallback(async () => {
     const { data, error } = await supabase
       .from('auction_cards')
-      .select('id, card_number, title, effect, rules, min_bid, status')
+      .select('id, card_number, title, effect, rules, min_bid, status, slot_position')
       .eq('event_id', eventId)
-      .order('card_number')
+      .order('slot_position')
     if (error) { setErr(error.message); return }
     setCards((data ?? []) as ManagedCard[])
   }, [eventId])
@@ -108,6 +109,21 @@ function CardManager({ eventId }: { eventId: string }) {
     finally { setBusy(false) }
   }
 
+  async function assignSlot(cardId: string, slot: number) {
+    setBusy(true); setErr(''); setMsg('')
+    try {
+      const { error } = await supabase.rpc('assign_round3_slot', {
+        p_event_id: eventId,
+        p_card_id: cardId,
+        p_slot_position: slot,
+      })
+      if (error) throw error
+      setMsg('Slots updated.')
+      await load()
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to assign slot.') }
+    finally { setBusy(false) }
+  }
+
   return (
     <section className="host-section">
       <h2>ROUND 3 CARDS</h2>
@@ -135,10 +151,24 @@ function CardManager({ eventId }: { eventId: string }) {
                   </div>
                 ) : (
                   <>
-                    <h3>Card {card.card_number}: {card.title}</h3>
+                    <h3>Slot {SLOT_LETTERS[card.slot_position - 1] ?? '?'} · Card {card.card_number}: {card.title}</h3>
                     <p>{card.effect}</p>
                     {card.rules && <p>Rules: {card.rules}</p>}
                     <p>Min bid: {card.min_bid} · Status: {card.status}</p>
+                    {!biddingLocked && (
+                      <label style={{ marginTop: 6, display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                        Slot
+                        <select
+                          value={card.slot_position}
+                          disabled={busy}
+                          onChange={(e) => void assignSlot(card.id, Number(e.target.value))}
+                        >
+                          {SLOT_LETTERS.map((letter, idx) => (
+                            <option key={letter} value={idx + 1}>{letter}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                   </>
                 )}
               </div>
