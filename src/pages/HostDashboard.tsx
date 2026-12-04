@@ -5,7 +5,6 @@ import type { Event, Team } from '../types';
 import Round3HostPanel from '../components/Round3HostPanel';
 
 type ManagedCard = { id: string; card_number: number; title: string; effect: string; rules: string | null; min_bid: number; status: string; slot_position: number }
-type EditDraft = { title: string; effect: string; rules: string; min_bid: string }
 
 const SLOT_LETTERS = ['A', 'B', 'C', 'D', 'E']
 
@@ -19,12 +18,9 @@ const HARDCODED_CARDS = [
 
 function CardManager({ eventId }: { eventId: string }) {
   const [cards, setCards] = useState<ManagedCard[]>([])
-  // pendingSlots: card_number -> chosen slot (1-5) for cards not yet created
   const [pendingSlots, setPendingSlots] = useState<Record<number, number>>(() =>
     Object.fromEntries(HARDCODED_CARDS.map((c, i) => [c.card_number, i + 1]))
   )
-  const [editId, setEditId] = useState<string | null>(null)
-  const [editDraft, setEditDraft] = useState<EditDraft>({ title: '', effect: '', rules: '', min_bid: '1' })
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
@@ -62,58 +58,9 @@ function CardManager({ eventId }: { eventId: string }) {
         })
         if (error) throw error
       }
-      setMsg(`${missing.length} card(s) created. Use the slot dropdowns below to reorder them.`)
+      setMsg(`${missing.length} card(s) created.`)
       await load()
     } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to save cards.') }
-    finally { setBusy(false) }
-  }
-
-  async function saveEdit() {
-    if (!editId) return
-    if (!editDraft.title.trim() || !editDraft.effect.trim()) { setErr('Title and effect are required.'); return }
-    const minBid = Number(editDraft.min_bid)
-    if (!Number.isInteger(minBid) || minBid < 1) { setErr('Minimum bid must be a positive whole number.'); return }
-    setBusy(true); setErr(''); setMsg('')
-    try {
-      const { error } = await supabase.rpc('update_round3_card', {
-        p_card_id: editId,
-        p_title: editDraft.title.trim(),
-        p_effect: editDraft.effect.trim(),
-        p_rules: editDraft.rules.trim() || null,
-        p_min_bid: minBid,
-      })
-      if (error) throw error
-      setMsg('Card updated.')
-      setEditId(null)
-      await load()
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to update card.') }
-    finally { setBusy(false) }
-  }
-
-  async function deleteCard(id: string) {
-    if (!window.confirm('Delete this card?')) return
-    setBusy(true); setErr(''); setMsg('')
-    try {
-      const { error } = await supabase.rpc('delete_round3_card', { p_card_id: id })
-      if (error) throw error
-      setMsg('Card deleted.')
-      await load()
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to delete card.') }
-    finally { setBusy(false) }
-  }
-
-  async function assignSlot(cardId: string, slot: number) {
-    setBusy(true); setErr(''); setMsg('')
-    try {
-      const { error } = await supabase.rpc('assign_round3_slot', {
-        p_event_id: eventId,
-        p_card_id: cardId,
-        p_slot_position: slot,
-      })
-      if (error) throw error
-      setMsg('Slots updated.')
-      await load()
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to assign slot.') }
     finally { setBusy(false) }
   }
 
@@ -125,63 +72,26 @@ function CardManager({ eventId }: { eventId: string }) {
       {err && <p role="alert" className="host-alert host-alert-error">{err}</p>}
       {msg && <p role="status" className="host-alert host-alert-success">{msg}</p>}
 
-      {/* Existing cards */}
-      {cards.length > 0 && (
+      {/* All 5 cards created — read-only list, no controls */}
+      {cards.length === 5 && (
         <div className="host-bets-list" style={{ marginBottom: 20 }}>
           {cards.map(card => (
             <article className="host-bet-card" key={card.id}>
               <div className="host-bet-details" style={{ flex: 1 }}>
-                {editId === card.id ? (
-                  <div style={{ display: 'grid', gap: 8 }}>
-                    <input value={editDraft.title} placeholder="Title" onChange={e => setEditDraft(d => ({ ...d, title: e.target.value }))} />
-                    <textarea value={editDraft.effect} placeholder="Effect" onChange={e => setEditDraft(d => ({ ...d, effect: e.target.value }))} />
-                    <textarea value={editDraft.rules} placeholder="Rules (optional)" onChange={e => setEditDraft(d => ({ ...d, rules: e.target.value }))} />
-                    <input type="number" min="1" value={editDraft.min_bid} placeholder="Min bid" onChange={e => setEditDraft(d => ({ ...d, min_bid: e.target.value }))} />
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button type="button" disabled={busy} onClick={() => void saveEdit()}>SAVE</button>
-                      <button type="button" onClick={() => setEditId(null)}>CANCEL</button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <h3>Slot {SLOT_LETTERS[card.slot_position - 1] ?? '?'} · Card {card.card_number}: {card.title}</h3>
-                    <p>{card.effect}</p>
-                    {card.rules && <p>Rules: {card.rules}</p>}
-                    <p>Min bid: {card.min_bid} · Status: {card.status}</p>
-                    {!biddingLocked && (
-                      <label style={{ marginTop: 6, display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-                        Slot
-                        <select
-                          value={card.slot_position}
-                          disabled={busy}
-                          onChange={(e) => void assignSlot(card.id, Number(e.target.value))}
-                        >
-                          {SLOT_LETTERS.map((letter, idx) => (
-                            <option key={letter} value={idx + 1}>{letter}</option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </>
-                )}
+                <h3>Slot {SLOT_LETTERS[card.slot_position - 1] ?? '?'} · Card {card.card_number}: {card.title}</h3>
+                <p>{card.effect}</p>
+                <p>Min bid: {card.min_bid} · Status: {card.status}</p>
               </div>
-              {!biddingLocked && editId !== card.id && (
-                <div className="host-bet-actions">
-                  <button type="button" disabled={busy} onClick={() => {
-                    setEditId(card.id)
-                    setEditDraft({ title: card.title, effect: card.effect, rules: card.rules ?? '', min_bid: String(card.min_bid) })
-                    setErr('')
-                  }}>EDIT</button>
-                  <button type="button" disabled={busy} onClick={() => void deleteCard(card.id)}>DELETE</button>
-                </div>
-              )}
             </article>
           ))}
+          {!biddingLocked && (
+            <p style={{ color: '#86efac', fontWeight: 700, marginTop: 8 }}>✓ All 5 cards ready for Round 3.</p>
+          )}
         </div>
       )}
 
-      {/* Hardcoded cards — show all five with slot pickers; created ones show their saved slot */}
-      {!biddingLocked && (
+      {/* Pre-create list — slot dropdowns + save button, only while cards are missing */}
+      {cards.length < 5 && !biddingLocked && (
         <div style={{ display: 'grid', gap: 12 }}>
           <p className="host-eyebrow">{cards.length}/5 CARDS CREATED</p>
           {HARDCODED_CARDS.map(hc => {
@@ -191,21 +101,11 @@ function CardManager({ eventId }: { eventId: string }) {
                 <div style={{ flex: 1 }}>
                   <strong>{hc.title}</strong>
                   <p style={{ margin: '4px 0 0', fontSize: '0.875rem', color: '#a5a8b0' }}>{hc.effect}</p>
-                  {saved && <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#86efac' }}>✓ Created · min bid {saved.min_bid}</p>}
+                  {saved && <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#86efac' }}>✓ Created</p>}
                 </div>
-                <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
-                  Slot
-                  {saved ? (
-                    <select
-                      value={saved.slot_position}
-                      disabled={busy}
-                      onChange={e => void assignSlot(saved.id, Number(e.target.value))}
-                    >
-                      {SLOT_LETTERS.map((letter, idx) => (
-                        <option key={letter} value={idx + 1}>{letter}</option>
-                      ))}
-                    </select>
-                  ) : (
+                {!saved && (
+                  <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+                    Slot
                     <select
                       value={pendingSlots[hc.card_number] ?? hc.card_number}
                       disabled={busy}
@@ -215,26 +115,20 @@ function CardManager({ eventId }: { eventId: string }) {
                         <option key={letter} value={idx + 1}>{letter}</option>
                       ))}
                     </select>
-                  )}
-                </label>
+                  </label>
+                )}
               </article>
             )
           })}
-          {cards.length < 5 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void saveAllHardcoded()}
-              style={{ backgroundColor: '#d4af37', color: '#1a1d24', fontWeight: 700, padding: '12px 24px', fontSize: '16px', justifySelf: 'start' }}
-            >
-              {busy ? 'SAVING…' : `SAVE ${5 - cards.length} REMAINING CARD${5 - cards.length !== 1 ? 'S' : ''}`}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void saveAllHardcoded()}
+            style={{ backgroundColor: '#d4af37', color: '#1a1d24', fontWeight: 700, padding: '12px 24px', fontSize: '16px', justifySelf: 'start' }}
+          >
+            {busy ? 'SAVING…' : `SAVE ${5 - cards.length} REMAINING CARD${5 - cards.length !== 1 ? 'S' : ''}`}
+          </button>
         </div>
-      )}
-
-      {cards.length === 5 && !biddingLocked && (
-        <p style={{ color: '#86efac', fontWeight: 700, marginTop: 8 }}>✓ All 5 cards ready for Round 3.</p>
       )}
 
       {biddingLocked && (
