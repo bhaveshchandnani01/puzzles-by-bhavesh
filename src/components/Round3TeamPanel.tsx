@@ -117,11 +117,27 @@ export default function Round3TeamPanel({
   }, [load])
 
   const biddingOpen = cards.some(card => card.status === 'bidding_open')
+  const hasSubmitted = cards.some(card => card.own_bid != null)
 
   const enteredTotal = cards.reduce(
     (sum, card) => sum + (Number(amounts[card.id]) || 0),
     0,
   )
+  const overBudget = enteredTotal > balance
+
+  function handleBidChange(cardId: string, value: string) {
+    const prospective = cards.reduce(
+      (sum, card) =>
+        sum + (card.id === cardId ? (Number(value) || 0) : (Number(amounts[card.id]) || 0)),
+      0,
+    )
+    if (Number(value) > 0 && prospective > balance) {
+      setError(`Combined bids would reach ${prospective} — over your ${balance}-coin balance.`)
+      return
+    }
+    setError('')
+    setAmounts(old => ({ ...old, [cardId]: value }))
+  }
 
   async function submitAll() {
     if (busy || !biddingOpen) return
@@ -196,10 +212,17 @@ export default function Round3TeamPanel({
         Only winning bids are deducted.
       </p>
 
-      <p className="waiting-subtext">
+      <p className="waiting-subtext" style={overBudget ? { color: '#f0a0a0', fontWeight: 700 } : undefined}>
         Available balance: {balance} coins · Bids entered: {enteredTotal} ·
         Remaining if submitted: {Math.max(balance - enteredTotal, 0)}
       </p>
+
+      {biddingOpen && hasSubmitted && (
+        <div className="waiting-bet-confirmation" style={{ marginBottom: 8 }}>
+          <p className="waiting-label">BIDS LOCKED</p>
+          <p>Your bids are submitted. Waiting for the host to close bidding and reveal results.</p>
+        </div>
+      )}
 
       {error && (
         <p className="waiting-error" role="alert">
@@ -238,11 +261,11 @@ export default function Round3TeamPanel({
 
               {card.own_bid != null && (
                 <p className="waiting-subtext">
-                  Your current bid: {card.own_bid} coins. Competitors cannot see it.
+                  Your bid: {card.own_bid} coins. Competitors cannot see it.
                 </p>
               )}
 
-              {card.status === 'bidding_open' && (
+              {card.status === 'bidding_open' && !hasSubmitted && (
                 <div className="waiting-bet-input">
                   <label htmlFor={`round3-bid-${card.id}`}>
                     Your bid (coins)
@@ -255,12 +278,7 @@ export default function Round3TeamPanel({
                     max={balance}
                     step={1}
                     value={amounts[card.id] ?? ''}
-                    onChange={e =>
-                      setAmounts(old => ({
-                        ...old,
-                        [card.id]: e.target.value,
-                      }))
-                    }
+                    onChange={e => handleBidChange(card.id, e.target.value)}
                     placeholder={`Minimum ${card.min_bid}`}
                     disabled={busy}
                   />
@@ -276,11 +294,11 @@ export default function Round3TeamPanel({
         </p>
       )}
 
-      {biddingOpen && (
+      {biddingOpen && !hasSubmitted && (
         <button
           type="button"
           className="waiting-submit-bet"
-          disabled={busy}
+          disabled={busy || overBudget}
           onClick={() => void submitAll()}
         >
           {busy ? 'SUBMITTING…' : 'SUBMIT ALL BIDS'}
