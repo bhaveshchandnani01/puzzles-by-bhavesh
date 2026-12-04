@@ -73,6 +73,21 @@ function CardManager({ eventId }: { eventId: string }) {
     finally { setBusy(false) }
   }
 
+  async function resetCards() {
+    if (!window.confirm('Delete all Round 3 cards and bids? This cannot be undone.')) return
+    setBusy(true); setErr(''); setMsg('')
+    try {
+      const { error } = await supabase
+        .from('auction_cards')
+        .delete()
+        .eq('event_id', eventId)
+      if (error) throw error
+      setMsg('Cards reset.')
+      await load()
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to reset cards.') }
+    finally { setBusy(false) }
+  }
+
   return (
     <section className="host-section">
       <h2>ROUND 3 CARDS</h2>
@@ -81,7 +96,7 @@ function CardManager({ eventId }: { eventId: string }) {
       {err && <p role="alert" className="host-alert host-alert-error">{err}</p>}
       {msg && <p role="status" className="host-alert host-alert-success">{msg}</p>}
 
-      {/* All 5 cards created — read-only list, no controls */}
+      {/* All 5 cards created — read-only list + reset button */}
       {cards.length === 5 && (
         <div className="host-bets-list" style={{ marginBottom: 20 }}>
           {cards.map(card => (
@@ -94,7 +109,13 @@ function CardManager({ eventId }: { eventId: string }) {
             </article>
           ))}
           {!biddingLocked && (
-            <p style={{ color: '#86efac', fontWeight: 700, marginTop: 8 }}>✓ All 5 cards ready for Round 3.</p>
+            <>
+              <p style={{ color: '#86efac', fontWeight: 700, marginTop: 8 }}>✓ All 5 cards ready for Round 3.</p>
+              <button type="button" disabled={busy} onClick={() => void resetCards()}
+                style={{ marginTop: 8, background: 'none', border: '1px solid #713a35', color: '#f0a0a0', borderRadius: 8, padding: '6px 14px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>
+                RESET CARDS
+              </button>
+            </>
           )}
         </div>
       )}
