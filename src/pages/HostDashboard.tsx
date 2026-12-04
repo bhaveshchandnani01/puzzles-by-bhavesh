@@ -39,6 +39,15 @@ function CardManager({ eventId }: { eventId: string }) {
 
   useEffect(() => { void load() }, [load])
 
+  useEffect(() => {
+    const channel = supabase
+      .channel(`card-manager-${eventId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_cards', filter: `event_id=eq.${eventId}` },
+        () => void load())
+      .subscribe()
+    return () => { void supabase.removeChannel(channel) }
+  }, [eventId, load])
+
   async function saveAllHardcoded() {
     const missing = HARDCODED_CARDS.filter(
       hc => !cards.some(c => c.card_number === hc.card_number),
