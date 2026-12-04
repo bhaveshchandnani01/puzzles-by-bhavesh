@@ -49,17 +49,10 @@ function CardManager({ eventId }: { eventId: string }) {
     )
     if (missing.length === 0) { setMsg('All five cards already exist.'); return }
 
-    // Check no two pending cards picked the same slot.
-    const chosenSlots = missing.map(hc => pendingSlots[hc.card_number])
-    if (new Set(chosenSlots).size !== chosenSlots.length) {
-      setErr('Two cards share the same slot. Each card must go in a different slot.')
-      return
-    }
-
     setBusy(true); setErr(''); setMsg('')
     try {
       for (const hc of missing) {
-        const { data: cardId, error: createErr } = await supabase.rpc('create_round3_card', {
+        const { error } = await supabase.rpc('create_round3_card', {
           p_event_id: eventId,
           p_card_number: hc.card_number,
           p_title: hc.title,
@@ -67,19 +60,9 @@ function CardManager({ eventId }: { eventId: string }) {
           p_rules: null,
           p_min_bid: 1,
         })
-        if (createErr) throw createErr
-        // Assign the chosen slot if it differs from the default.
-        const wantedSlot = pendingSlots[hc.card_number]
-        if (wantedSlot && wantedSlot !== hc.card_number) {
-          const { error: slotErr } = await supabase.rpc('assign_round3_slot', {
-            p_event_id: eventId,
-            p_card_id: cardId as string,
-            p_slot_position: wantedSlot,
-          })
-          if (slotErr) throw slotErr
-        }
+        if (error) throw error
       }
-      setMsg(`${missing.length} card(s) saved.`)
+      setMsg(`${missing.length} card(s) created. Use the slot dropdowns below to reorder them.`)
       await load()
     } catch (e) { setErr(e instanceof Error ? e.message : 'Failed to save cards.') }
     finally { setBusy(false) }
