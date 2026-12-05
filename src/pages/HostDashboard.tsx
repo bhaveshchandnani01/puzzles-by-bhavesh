@@ -727,30 +727,19 @@ export default function HostDashboard() {
     setSuccessMessage('');
 
     try {
-      // 1. Try RPC first
-      const { error: rpcError } = await supabase.rpc('admin_adjust_team_coins', {
+      // Map UI modes to RPC modes: 'set' -> 'set', 'add' -> 'adjust' positive, 'subtract' -> 'adjust' negative
+      const rpcMode = adminCoinMode === 'set' ? 'set' : 'adjust';
+      const rpcAmount = adminCoinMode === 'subtract' ? -amount : amount;
+
+      const { error } = await supabase.rpc('admin_adjust_team_coins', {
         p_event_id: event.id,
         p_team_id: adminTeamId,
-        p_mode: adminCoinMode,
-        p_amount: amount,
+        p_mode: rpcMode,
+        p_amount: rpcAmount,
         p_reason: reason,
       });
 
-      if (rpcError) {
-        console.warn('RPC host_adjust_team_coins failed, falling back to direct table update:', rpcError);
-        const targetTeam = teams.find((item) => item.id === adminTeamId);
-        const currentBalance = targetTeam?.coin_balance ?? 0;
-        let newBalance = amount;
-        if (adminCoinMode === 'add') newBalance = currentBalance + amount;
-        if (adminCoinMode === 'subtract') newBalance = Math.max(0, currentBalance - amount);
-
-        const { error: updateError } = await supabase
-          .from('teams')
-          .update({ coin_balance: newBalance })
-          .eq('id', adminTeamId);
-
-        if (updateError) throw updateError;
-      }
+      if (error) throw error;
 
       setAdminCoinAmount('');
       setAdminReason('');
@@ -1273,20 +1262,7 @@ export default function HostDashboard() {
             <p>Five power-ups. One wallet. Absolutely no financial literacy.</p>
             <strong>{event.status === 'round3' ? 'CURRENT ROUND' : 'ROUND 3'}</strong>
           </article>
-          <article className="host-round-card host-round4-card">
-            <span className="host-round-number">04</span>
-            <h3>THE FINAL BOSS</h3>
-            <p>One last chance to justify all that confidence.</p>
-            <p>Round 4 gameplay is still being built. This button is a preview only and will not change the live event status.</p>
-            <button
-              type="button"
-              className="host-round4-button"
-              disabled
-              title="Round 4 gameplay is not implemented yet"
-            >
-              START ROUND 4 · COMING SOON
-            </button>
-          </article>
+
         </div>
       </section>
 
