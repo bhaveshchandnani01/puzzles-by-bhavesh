@@ -109,11 +109,14 @@ export default function Round3TeamPanel({
   useEffect(() => {
     void load()
 
-    const interval = window.setInterval(() => {
-      void load()
-    }, 3000)
+    const channel = supabase
+      .channel(`round3-team-${eventId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_cards', filter: `event_id=eq.${eventId}` }, () => void load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_bids' }, () => void load())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'events', filter: `id=eq.${eventId}` }, () => void load())
+      .subscribe()
 
-    return () => window.clearInterval(interval)
+    return () => { void supabase.removeChannel(channel) }
   }, [load])
 
   const biddingOpen = cards.some(card => card.status === 'bidding_open')

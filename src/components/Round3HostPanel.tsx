@@ -89,13 +89,14 @@ export default function Round3HostPanel({
 
   useEffect(() => { void load() }, [load])
 
-  // Live bid stats refresh while bidding is open.
-  const biddingOpen = cards.some(card => card.status === 'bidding_open')
   useEffect(() => {
-    if (!biddingOpen) return
-    const interval = window.setInterval(() => { void load() }, 5000)
-    return () => window.clearInterval(interval)
-  }, [biddingOpen, load])
+    const channel = supabase
+      .channel(`round3-host-${eventId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_cards', filter: `event_id=eq.${eventId}` }, () => void load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_bids' }, () => void load())
+      .subscribe()
+    return () => { void supabase.removeChannel(channel) }
+  }, [eventId, load])
 
   async function action(name: string, args: Record<string, unknown>, success: string) {
     if (busy) return
